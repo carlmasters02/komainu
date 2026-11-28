@@ -95,9 +95,12 @@ export function writeSrtSettings(cfg: SandboxConfig, dir: string): string {
 
 export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** Rewrites a shell command string so it executes inside srt. */
+/**
+ * Rewrites a shell command string so it executes inside srt. Apply it to every command, including one that already
+ * starts with srt: such a command can carry more after the srt call, or point srt at other settings, and either would
+ * run outside the sandbox Komainu set up. The whole command becomes one quoted argument, so nothing in it reaches the
+ * outer shell.
+ */
 export function wrapCommand(command: string, settingsPath: string, srt = "srt"): string {
   return `${shellQuote(srt)} --settings ${shellQuote(settingsPath)} -c ${shellQuote(command)}`
 }
-
-export const isWrapped = (command: string, srt = "srt") => command.startsWith(shellQuote(srt) + " --settings ")

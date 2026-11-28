@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { srtBinary, wrapCommand, writeSrtSettings } from "../src/index.js"
+import { shellQuote, srtBinary, wrapCommand, writeSrtSettings } from "../src/index.js"
 
 const srt = srtBinary()
 // Some CI runners (e.g. Ubuntu 24.04 AppArmor) block unprivileged user namespaces; probe instead of assuming.
@@ -23,4 +23,21 @@ describe.skipIf(!ready)("srt sandbox (integration)", () => {
   test("guardrail files are read-only", () => expect(run("echo pwn > .komainu/x").exitCode).not.toBe(0))
   test("system paths are read-only", () => expect(run("touch /etc/komainu-pwned").exitCode).not.toBe(0))
   test("non-allowlisted network is blocked", () => expect(run("curl -sS -m 5 https://example.com").exitCode).not.toBe(0))
+
+  // A command that already starts with srt is wrapped like any other, so what follows the srt call stays inside.
+  test("a command that looks already wrapped can't reach outside", () => {
+    const outside = join(homedir(), `.komainu-sbx-outside-${process.pid}`)
+    try {
+      const p = run(`${shellQuote(srt!)} --settings ${shellQuote(settings)} -c 'true'; cat .env; touch ${shellQuote(outside)}`)
+      expect(p.stdout.toString()).not.toContain("SECRET=abc")
+      if (!homedir().startsWith(tmpdir())) expect(existsSync(outside)).toBe(false)
+    } finally {
+      rmSync(outside, { force: true })
+    }
+  })
+  test("srt pointed at settings planted in the workspace can't loosen the sandbox", () => {
+    const planted = join(ws, "notes.json")
+    writeFileSync(planted, JSON.stringify({ filesystem: { denyRead: [], allowWrite: ["/"], denyWrite: [] }, network: { allowedDomains: ["*"], deniedDomains: [] } }))
+    expect(run(`${shellQuote(srt!)} --settings ${shellQuote(planted)} -c 'cat .env'`).stdout.toString()).not.toContain("SECRET=abc")
+  })
 })
