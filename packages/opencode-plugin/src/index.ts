@@ -14,7 +14,7 @@
 import type { Plugin } from "@opencode/plugin"
 import {
   AuditLog, DEFAULT_ALLOWED_DOMAINS, DEFAULT_PROTECTED, decideFetch, decideFileAccess, decideShell, fence, formatFindingsForModel,
-  isWrapped, redact, redactDeep, resolvePath, scanForInjection, scanSource, scanWithSemgrep, sandboxToolPaths, srtBinary, strongest, TaintTracker,
+  redact, redactDeep, resolvePath, scanForInjection, scanSource, scanWithSemgrep, sandboxToolPaths, srtBinary, strongest, TaintTracker,
   wrapCommand, writeSrtSettings, assessPrompt, cachedSettings, decideEffort, writeSettings, ThreatMemory, sourceKey, sourceScope, hostOf, commandHosts, rememberableHosts, isMultiTenantHost,
   describeIncident, cachedNeo4jCredentials, scanImage, sniffType, describeOcrStatus, type ImageVerdict, type AuditEvent, type Decision, type Finding, type Incident, type Mode, type PolicyConfig,
 } from "@komainu/core"
@@ -418,9 +418,11 @@ export function createKomainu(options: KomainuOptions = {}) {
       })
 
       // ---------------------------------------------------------------- contain
+      // Every command is wrapped, even one that already starts with srt: such a command can carry more after the srt
+      // call, or point srt at other settings, and either would run outside this sandbox.
       if (srt && srtSettings) {
         await ctx.shell.hook("create.before", (e) => {
-          if (!isWrapped(e.command, srt)) e.command = wrapCommand(e.command, srtSettings, srt)
+          e.command = wrapCommand(e.command, srtSettings, srt)
         })
       }
 
