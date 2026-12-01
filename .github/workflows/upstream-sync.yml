@@ -1,11 +1,14 @@
 name: upstream-sync
-# Keeps Komainu in step with OpenCode, with no manual steps:
-#   1. every 6 hours, look for a new OpenCode release
-#   2. re-apply Komainu's patches to it, build, and run the tests
-#   3. passed     → bump fork/UPSTREAM on main and publish a Komainu release with prebuilt binaries;
-#                   everyone's komainu then shows "update available" and /update installs it
-#      conflicts  → open an issue so the patches can be refreshed (fork/README.md explains how)
-# Pushing a change under fork/ also publishes a release if the current version has none yet.
+# Keeps Komainu in step with OpenCode:
+#   1. every 6 hours, look for a new OpenCode release and check its tag is genuine (fork/verify-upstream-tag.sh)
+#   2. re-apply Komainu's patches to it, build, and run the tests, in a job that can't write anything
+#   3. passed     → a maintainer approves the run in the `release` environment; then fork/UPSTREAM is bumped on
+#                   main and the Komainu release is published, and everyone's komainu offers it
+#      refused or failed → open an issue (fork/README.md explains how to refresh the patches)
+# Pushing a change under fork/ also prepares a release if the current version has none yet (after approval).
+#
+# Least privilege: the token is read-only (and not stored in .git/config) wherever OpenCode's code, its build or any
+# dependency runs. Only the `publish` job can write, it runs none of that code, and it waits for the approval.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -14,22 +17,38 @@ on:
     branches: [main]
     paths: ["fork/**", ".github/workflows/upstream-sync.yml"]
 
-permissions:
-  contents: write
-  issues: write
+permissions: {}
 
 concurrency:
   group: upstream-sync
   cancel-in-progress: false
 
 jobs:
-  sync:
+  build:
+    # Runs upstream code: read-only token, never persisted.
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.base.outputs.base }}
+      latest: ${{ steps.latest.outputs.latest }}
+      current: ${{ steps.latest.outputs.current }}
+      genuine: ${{ steps.genuine.outcome }}
+      commit: ${{ steps.genuine.outputs.commit }}
+      adopt: ${{ steps.adopt.outputs.adopt }}
+      version: ${{ steps.version.outputs.version }}
+      upstream: ${{ steps.version.outputs.upstream }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Record the main commit this run builds from
+        id: base
+        run: echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Find latest upstream release
         id: latest
@@ -37,6 +56,7 @@ jobs:
           latest=$(git ls-remote --tags --refs https://github.com/anomalyco/opencode 'v*' \
             | awk -F/ '{print $3}' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           current=$(cat fork/UPSTREAM)
+          [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no OpenCode release tag found" >&2; exit 1; }
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
           echo "current=$current" >> "$GITHUB_OUTPUT"
           echo "OpenCode latest: $latest, Komainu pinned: $current"
@@ -48,7 +68,9 @@ jobs:
         env:
           TAG: ${{ steps.latest.outputs.latest }}
         run: |
+          # A separate assignment, so a refused tag fails this step (inside `echo` its exit status would be lost).
           commit=$(fork/verify-upstream-tag.sh "$TAG")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "the tag check printed no commit" >&2; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "OpenCode $TAG is genuine: $commit"
 
@@ -56,66 +78,50 @@ jobs:
         id: build
         if: steps.latest.outputs.latest != steps.latest.outputs.current && steps.genuine.outcome == 'success'
         continue-on-error: true
-        run: fork/build.sh "${{ steps.latest.outputs.latest }}"
+        env:
+          TAG: ${{ steps.latest.outputs.latest }}
+          # Never build a new tag unpinned: build.sh refuses a tag that doesn't point at the commit just verified.
+          KOMAINU_EXPECT_COMMIT: ${{ steps.genuine.outputs.commit }}
+        run: |
+          [[ "$KOMAINU_EXPECT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "no verified commit for $TAG" >&2; exit 1; }
+          fork/build.sh "$TAG"
 
       - name: Run Komainu's tests
         id: tests
         if: steps.build.outcome == 'success'
         continue-on-error: true
+        env:
+          TAG: ${{ steps.latest.outputs.latest }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap socat ripgrep
-          npm i -g @anthropic-ai/sandbox-runtime
+          fork/sandbox-runtime/setup-ci.sh "$RUNNER_TEMP/srt"
+          export PATH="$RUNNER_TEMP/srt/node:$RUNNER_TEMP/srt/bun:$PATH"
           bun install --frozen-lockfile
           bun run typecheck && bun test && bun run bench/injection/run.ts --ci
           # OpenCode's own tests for the code Komainu's patches change (updater, automations), so a release that breaks
           # a patch stops the sync instead of shipping.
-          cd "fork/.work/opencode-${{ steps.latest.outputs.latest }}"
+          cd "fork/.work/opencode-$TAG"
           (cd packages/cli && bun test test/upgrade.test.ts test/updater-install.test.ts test/updater-action.test.ts)
           (cd packages/core && bun test test/automation-shell.test.ts)
 
-      - name: Adopt the new release on main
+      - name: Prepare the adoption (local files only; the publish job commits it)
+        id: adopt
         if: steps.build.outcome == 'success' && steps.tests.outcome == 'success'
         env:
           TAG: ${{ steps.latest.outputs.latest }}
           COMMIT: ${{ steps.genuine.outputs.commit }}
         run: |
-          git config user.name "carlmasters02"
-          git config user.email "169651373+carlmasters02@users.noreply.github.com"
           echo "$TAG" > fork/UPSTREAM
           echo "$TAG $COMMIT" > fork/UPSTREAM_COMMIT
-          git rm -q -f --ignore-unmatch fork/REVISION
-          git add fork/UPSTREAM fork/UPSTREAM_COMMIT
-          git commit -m "chore(fork): sync with OpenCode $TAG"
-          git push origin HEAD:main
-
-      - name: Open issue (tag failed the authenticity check)
-        if: steps.genuine.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.latest.outputs.latest }}
-        run: |
-          title="Komainu refused OpenCode $TAG: the tag failed the authenticity check"
-          [ "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)" = "0" ] || exit 0
-          gh issue create --title "$title" \
-            --body "OpenCode $TAG isn't on OpenCode's default branch and isn't a plain release commit on top of it (see fork/verify-upstream-tag.sh), so Komainu did not build or release it. Check ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} and the tag on GitHub before doing anything else."
-
-      - name: Open issue (patches need updating)
-        if: steps.latest.outputs.latest != steps.latest.outputs.current && steps.genuine.outcome == 'success' && (steps.build.outcome != 'success' || steps.tests.outcome != 'success')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.latest.outputs.latest }}
-        run: |
-          title="Komainu could not sync with OpenCode $TAG"
-          [ "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)" = "0" ] || exit 0
-          gh issue create --title "$title" \
-            --body "OpenCode $TAG is out, but Komainu's patches did not apply, the build failed, or the tests failed. See ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}, then refresh fork/patches (fork/README.md explains how)."
+          rm -f fork/REVISION
+          echo "adopt=true" >> "$GITHUB_OUTPUT"
 
       - name: Work out the release version
         id: version
         run: |
           upstream=$(cat fork/UPSTREAM)
           version="${upstream#v}-komainu"
-          [ -s fork/REVISION ] && version="$version.$(cat fork/REVISION)"
+          if [ -s fork/REVISION ]; then version="$version.$(cat fork/REVISION)"; fi
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
@@ -128,10 +134,11 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         env:
           KOMAINU_VERSION: ${{ steps.version.outputs.version }}
+          UPSTREAM: ${{ steps.version.outputs.upstream }}
         run: |
           mkdir -p release
           for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
-            OPENCODE_TARGET=$target fork/build.sh "${{ steps.version.outputs.upstream }}"
+            OPENCODE_TARGET=$target fork/build.sh "$UPSTREAM"
             # Compressed archives are what komainu-update downloads (xz ~3x smaller, gzip as a fallback).
             # The plain binary stays for update scripts from before the archives existed.
             cp fork/dist/komainu "release/komainu-$target"
@@ -142,12 +149,87 @@ jobs:
           ./release/komainu-linux-x64 --version | grep -q "$KOMAINU_VERSION"
           (cd release && sha256sum komainu-* > SHA256SUMS && cat SHA256SUMS)
 
-      - name: Publish the release
+      - name: Hand the release files to the publish job
         if: steps.version.outputs.publish == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: release/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    # Holds the only write token. Runs no upstream code, no build and no repository scripts, and waits for a
+    # maintainer to approve it in the `release` environment (Settings → Environments → release → Required reviewers).
+    needs: build
+    if: needs.build.result == 'success' && (needs.build.outputs.adopt == 'true' || needs.build.outputs.publish == 'true')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check main hasn't moved since the build
+        env:
+          BASE: ${{ needs.build.outputs.base }}
+        run: |
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || { echo "the build job recorded no base commit" >&2; exit 1; }
+          if [ "$(git rev-parse HEAD)" != "$BASE" ]; then
+            echo "main moved since this run built $BASE; nothing published (the next run builds the new main)" >&2
+            exit 1
+          fi
+
+      - name: Adopt the verified tag on main
+        if: needs.build.outputs.adopt == 'true'
+        env:
+          TAG: ${{ needs.build.outputs.latest }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag: $TAG" >&2; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "bad commit: $COMMIT" >&2; exit 1; }
+          git config user.name "carlmasters02"
+          git config user.email "169651373+carlmasters02@users.noreply.github.com"
+          echo "$TAG" > fork/UPSTREAM
+          echo "$TAG $COMMIT" > fork/UPSTREAM_COMMIT
+          git rm -q -f --ignore-unmatch fork/REVISION
+          git add fork/UPSTREAM fork/UPSTREAM_COMMIT
+          git commit -m "chore(fork): sync with OpenCode $TAG"
+          git push origin HEAD:main
+
+      - name: Get the release files from the build job
+        if: needs.build.outputs.publish == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+          path: release
+
+      - name: Check the release files
+        if: needs.build.outputs.publish == 'true'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-komainu(\.[0-9]+)?$ ]] || { echo "bad version: $VERSION" >&2; exit 1; }
+          [ "$UPSTREAM" = "$(cat fork/UPSTREAM)" ] || { echo "fork/UPSTREAM isn't $UPSTREAM" >&2; exit 1; }
+          expected=SHA256SUMS
+          for t in linux-x64 linux-arm64 darwin-arm64 darwin-x64; do
+            expected="$expected komainu-$t komainu-$t.tar.gz komainu-$t.tar.xz"
+          done
+          [ "$(ls -A release | sort | tr '\n' ' ')" = "$(tr ' ' '\n' <<<"$expected" | sort | tr '\n' ' ')" ] \
+            || { echo "unexpected release files: $(ls -A release | tr '\n' ' ')" >&2; exit 1; }
+          [ "$(wc -l < release/SHA256SUMS)" = 12 ] || { echo "SHA256SUMS must list 12 files" >&2; exit 1; }
+          (cd release && sha256sum --strict -c SHA256SUMS)
+
+      - name: Publish the release
+        if: needs.build.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          UPSTREAM: ${{ steps.version.outputs.upstream }}
+          VERSION: ${{ needs.build.outputs.version }}
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
         run: |
           gh release create "v$VERSION" release/* --target "$(git rev-parse HEAD)" --latest \
             --title "Komainu $VERSION" \
@@ -155,3 +237,30 @@ jobs:
           OpenCode's release notes: https://github.com/anomalyco/opencode/releases/tag/$UPSTREAM
 
           Inside komainu, run /update (or accept the update notice). From a terminal: komainu-update."
+
+  report:
+    # Opens the "refused" and "could not sync" issues. Runs no repository or upstream code.
+    needs: build
+    if: always() && needs.build.outputs.latest != '' && needs.build.outputs.latest != needs.build.outputs.current && needs.build.outputs.adopt != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.latest }}
+          GENUINE: ${{ needs.build.outputs.genuine }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag: $TAG" >&2; exit 1; }
+          if [ "$GENUINE" = "failure" ]; then
+            title="Komainu refused OpenCode $TAG: the tag failed the authenticity check"
+            body="OpenCode $TAG isn't on OpenCode's default branch and isn't a plain release commit on top of it (see fork/verify-upstream-tag.sh), so Komainu did not build or release it. Check $RUN_URL and the tag on GitHub before doing anything else."
+          else
+            title="Komainu could not sync with OpenCode $TAG"
+            body="OpenCode $TAG is out, but Komainu's patches did not apply, the build failed, or the tests failed. See $RUN_URL, then refresh fork/patches (fork/README.md explains how)."
+          fi
+          [ "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)" = "0" ] || exit 0
+          gh issue create --title "$title" --body "$body"

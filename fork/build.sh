@@ -24,6 +24,20 @@ if [ -s "$FORK/UPSTREAM_COMMIT" ]; then
   read -r PIN_TAG PIN_COMMIT < "$FORK/UPSTREAM_COMMIT" || true
   if [ "${PIN_TAG:-}" = "$TAG" ]; then PIN="${PIN_COMMIT:-}"; fi
 fi
+# A commit the caller has already verified for this tag (the sync workflow passes the one fork/verify-upstream-tag.sh
+# printed), so a tag that moves between that check and this build can't change what gets built. It must agree with
+# any commit Komainu already adopted for the tag.
+if [ -n "${KOMAINU_EXPECT_COMMIT:-}" ]; then
+  if ! [[ "$KOMAINU_EXPECT_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "✗ KOMAINU_EXPECT_COMMIT must be a full 40-character commit SHA, not '$KOMAINU_EXPECT_COMMIT'." >&2
+    exit 1
+  fi
+  if [ -n "$PIN" ] && [ "$PIN" != "$KOMAINU_EXPECT_COMMIT" ]; then
+    echo "✗ KOMAINU_EXPECT_COMMIT ($KOMAINU_EXPECT_COMMIT) isn't the commit Komainu adopted for $TAG ($PIN)." >&2
+    exit 1
+  fi
+  PIN="$KOMAINU_EXPECT_COMMIT"
+fi
 
 if [ ! -d "$SRC/.git" ]; then
   echo "→ fetching OpenCode $TAG"
