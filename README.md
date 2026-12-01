@@ -198,7 +198,7 @@ Type `/models` to choose an AI model. Models with **Free** in the name work with
 bun fork/import-opencode-settings.ts && komainu service restart
 ```
 
-**Updating:** Komainu tells you when an update is out, just like OpenCode does. Accept the notice or run `/update` inside komainu, or run `komainu-update` from a terminal. It pulls the latest code, downloads the matching prebuilt binary (a ~70 MB compressed archive, checksum-verified; it builds from source if there isn't one for your machine or the download stalls), and installs it, showing progress as it goes. Every OpenCode release gets a matching Komainu release automatically, usually within a few hours, so you get the same fixes and security updates.
+**Updating:** Komainu tells you when an update is out, just like OpenCode does. Accept the notice or run `/update` inside komainu, or run `komainu-update` from a terminal. It moves its code to that release, downloads the matching prebuilt binary (a ~70 MB compressed archive, checksum-verified; it builds from source if there isn't one for your machine or the download stalls), and installs it, showing progress as it goes. Every OpenCode release gets a matching Komainu release, built and tested automatically and published once a maintainer approves it (usually the same day), so you get the same fixes and security updates.
 
 **Installed before Nov 18, 2026?** If `komainu --version` shows `2.3.0`, your copy has update checks turned off. Run this once, and updates appear inside komainu from then on:
 ```bash
@@ -254,7 +254,7 @@ No. Normal work passes silently. It only steps in after untrusted content or for
 Injection detection uses pattern matching, so it can miss clever wording. That's why the sandbox and taint tracking don't rely on it. OpenCode's built-in file tools aren't sandboxed yet; that's on the [roadmap](docs/ROADMAP.md). Image text reading can miss stylised text.
 
 **How do you stay up to date with OpenCode?**
-Komainu is OpenCode plus a few small patches, and everything else is a plugin. Every OpenCode release is re-patched, tested and published as a Komainu release automatically, and komainu shows you the update notice the same way OpenCode does.
+Komainu is OpenCode plus a few small patches, and everything else is a plugin. Every OpenCode release is re-patched and tested automatically, then published as a Komainu release once a maintainer approves it, and komainu shows you the update notice the same way OpenCode does.
 
 **Why Neo4j?**
 Attacks are naturally graph-shaped: a source leads to a session, then an action, then a block. Neo4j stores that graph and shares threat memory across a team, so one person's catch protects everyone.

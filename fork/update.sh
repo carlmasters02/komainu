@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Updates Komainu to the newest release: the latest code from GitHub plus the matching `komainu` binary.
-# Every OpenCode release gets a matching Komainu release automatically (.github/workflows/upstream-sync.yml),
-# so this keeps you in step with OpenCode's fixes and security updates.
+# Every OpenCode release gets a matching Komainu release once a maintainer approves it
+# (.github/workflows/upstream-sync.yml), so this keeps you in step with OpenCode's fixes and security updates.
 #   komainu-update                  # update to the newest release (what /update inside komainu runs)
 #   komainu-update 2.3.2-komainu    # update to a specific release
 #   fork/update.sh --source         # skip the prebuilt download and build from source
@@ -54,10 +54,24 @@ if [ -z "$WANT" ]; then
     | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1 || true)"
 fi
 
+# The code moves only to the commit that release's tag names, never to whatever main holds right now, so the
+# script that carries on below and the plugin always match a published release. Fast-forward only.
 if [ -d "$REPO/.git" ] && [ -z "${KOMAINU_UPDATE_PULLED:-}" ]; then
-  progress pull "Getting the latest Komainu code"
-  if ! git -C "$REPO" pull --ff-only --quiet; then
-    progress failed "Could not update $REPO (local changes?). Commit or stash them, then retry."
+  progress pull "Getting the Komainu code for ${WANT:-the latest release}"
+  if ! [[ "$WANT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-komainu(\.[0-9]+)?$ ]]; then
+    if [ -n "$WANT" ]; then progress failed "$WANT is not a Komainu release name (like 2.4.2-komainu)."
+    else progress failed "Could not find the latest Komainu release. Check your connection, then retry."; fi
+    exit 1
+  fi
+  # A tag that already exists here with a different commit is never overwritten: the fetch fails instead.
+  if ! git -C "$REPO" fetch --quiet --no-tags origin "refs/tags/v$WANT:refs/tags/v$WANT"; then
+    progress failed "Could not get release v$WANT from GitHub (or it differs from the copy already here)."
+    exit 1
+  fi
+  TARGET="$(git -C "$REPO" rev-parse --verify --quiet "refs/tags/v$WANT^{commit}")"
+  if ! git -C "$REPO" merge-base --is-ancestor "$TARGET" HEAD \
+    && ! git -C "$REPO" merge --ff-only --quiet "$TARGET"; then
+    progress failed "Could not update $REPO to v$WANT (local changes or commits?). Commit or stash them, then retry."
     exit 1
   fi
   # Carry on with the script we just pulled, so this update already uses its newest logic.
@@ -71,7 +85,8 @@ if [ -z "$WANT" ]; then
 fi
 
 progress deps "Installing plugin dependencies"
-(cd "$REPO" && bun install >/dev/null)
+# Exactly what bun.lock lists: a lockfile that doesn't match package.json stops the update instead of resolving anew.
+(cd "$REPO" && bun install --frozen-lockfile >/dev/null)
 
 case "$(uname -s)" in Linux) OS=linux ;; Darwin) OS=darwin ;; *) OS="" ;; esac
 case "$(uname -m)" in x86_64|amd64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) ARCH="" ;; esac
