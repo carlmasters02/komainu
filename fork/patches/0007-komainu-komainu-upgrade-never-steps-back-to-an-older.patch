@@ -1,0 +1,90 @@
+From cc72e526b4de9dc899e417a6cba3d1b2a28c04f4 Mon Sep 17 00:00:00 2001
+From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 07:57:08 +0000
+Subject: [PATCH 7/7] komainu: komainu upgrade never steps back to an older
+ release
+
+`komainu upgrade` with no version only skipped the release that is already installed, so if GitHub's latest release were older than the installed build it went ahead and installed the older one. The startup notice and /update already refuse that (only offer newer releases); the command now refuses it too unless a version is asked for by name.
+---
+ packages/cli/src/commands/handlers/upgrade.ts | 11 +++++++++++
+ packages/cli/test/fixture/upgrade.ts          |  2 +-
+ packages/cli/test/upgrade.test.ts             | 14 +++++++++++++-
+ 3 files changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/packages/cli/src/commands/handlers/upgrade.ts b/packages/cli/src/commands/handlers/upgrade.ts
+index 441f2e71..43b7fc0e 100644
+--- a/packages/cli/src/commands/handlers/upgrade.ts
++++ b/packages/cli/src/commands/handlers/upgrade.ts
+@@ -3,6 +3,7 @@ import { Effect, Option } from "effect"
+ import { Commands } from "../commands"
+ import { Runtime } from "../../framework/runtime"
+ import { Updater } from "../../services/updater"
++import { compareRelease, parseReleaseVersion } from "../../services/updater-action"
+ import { handlePromptErrors } from "../../ui/prompt"
+ import { OPENCODE_VERSION } from "../../version"
+ import { stripVTControlCharacters } from "node:util"
+@@ -28,6 +29,16 @@ export default Runtime.handler(
+         outro("Done")
+         return
+       }
++      // Without a version asked for, never step back to an older Komainu release: that could undo security fixes.
++      const installed = parseReleaseVersion(OPENCODE_VERSION)
++      const latest = parseReleaseVersion(version)
++      if (Option.isNone(input.target) && installed && latest && /-komainu(\.[0-9]+)?$/.test(OPENCODE_VERSION)) {
++        if (compareRelease(latest, installed) < 0) {
++          log.warn(`Komainu ${OPENCODE_VERSION} is newer than the latest release (${version}), so nothing was installed. To go back on purpose, run: komainu upgrade ${version}`)
++          outro("Done")
++          return
++        }
++      }
+ 
+       log.info(`From ${OPENCODE_VERSION} → ${version}`)
+       const progress = spinner()
+diff --git a/packages/cli/test/fixture/upgrade.ts b/packages/cli/test/fixture/upgrade.ts
+index 9a5b95e0..4ab4e0a9 100644
+--- a/packages/cli/test/fixture/upgrade.ts
++++ b/packages/cli/test/fixture/upgrade.ts
+@@ -27,7 +27,7 @@ await Effect.runPromise(
+           record({ latest: method })
+           return process.env.UPGRADE_TEST_LATEST_ERROR
+             ? Effect.fail(new Error("Update check failed"))
+-            : Effect.succeed("0.0.0-beta-new")
++            : Effect.succeed(process.env.UPGRADE_TEST_LATEST ?? "0.0.0-beta-new")
+         }),
+       upgrade: (method, version) =>
+         Effect.suspend(() => {
+diff --git a/packages/cli/test/upgrade.test.ts b/packages/cli/test/upgrade.test.ts
+index 8e45d848..8104e2b3 100644
+--- a/packages/cli/test/upgrade.test.ts
++++ b/packages/cli/test/upgrade.test.ts
+@@ -61,6 +61,18 @@ describe("upgrade command", () => {
+     expect(result.stdout).toContain("Run komainu-update")
+   })
+ 
++  test("never steps back to an older Komainu release unless one is asked for", async () => {
++    const env = { UPGRADE_TEST_VERSION: "2.4.3-komainu", UPGRADE_TEST_LATEST: "2.4.2-komainu.1" }
++    const older = await cli([], env)
++    expect(older.exitCode).toBe(0)
++    expect(older.events).toEqual(["method", { latest: "npm" }])
++    expect(older.stdout).toContain("newer than the latest release")
++    const newer = await cli([], { ...env, UPGRADE_TEST_LATEST: "2.4.3-komainu.1" })
++    expect(newer.events).toEqual(["method", { latest: "npm" }, { method: "npm", version: "2.4.3-komainu.1" }])
++    const asked = await cli(["2.4.2-komainu.1"], env)
++    expect(asked.events).toEqual(["method", { method: "npm", version: "2.4.2-komainu.1" }])
++  })
++
+   test("rejects unsupported methods before attempting an upgrade", async () => {
+     const result = await cli(["--method", "apt"])
+     expect(result.exitCode).not.toBe(0)
+@@ -87,7 +99,7 @@ async function cli(args: string[], env: Record<string, string> = {}, entry = "fi
+   const root = await mkdtemp(path.join(os.tmpdir(), "opencode-upgrade-"))
+   try {
+     const child = Bun.spawn(
+-      [process.execPath, "--define", 'OPENCODE_VERSION="0.0.0-beta-old"', path.join(import.meta.dir, entry), ...args],
++      [process.execPath, "--define", `OPENCODE_VERSION="${env.UPGRADE_TEST_VERSION ?? "0.0.0-beta-old"}"`, path.join(import.meta.dir, entry), ...args],
+       {
+         cwd: path.join(import.meta.dir, ".."),
+         env: {
+-- 
+2.43.0
+
