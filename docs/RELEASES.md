@@ -34,4 +34,5 @@ commits on `main`. It downloads that release's archive and checks it against `SH
 therefore need a release too: bump `fork/REVISION`.
 
 Checksums come from the same release, so they don't protect against a release published by someone who controls the
-repository. Signed releases are a separate, later decision.
+repository. Releases signed with an offline key close that gap: see [release-signing.md](release-signing.md). The
+updater supports them, but they stay off until the owner adds a release key.

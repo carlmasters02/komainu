@@ -7,6 +7,7 @@
 #   fork/update.sh --source         # skip the prebuilt download and build from source
 # Env: KOMAINU_BIN_DIR (where komainu is installed, default ~/.local/bin),
 #      KOMAINU_RELEASE_BASE (download base URL, for testing)
+# Signed releases (docs/release-signing.md) are checked once fork/release-signing.pub exists.
 set -euo pipefail
 
 FORK="$(cd "$(dirname "$0")" && pwd)"
@@ -48,6 +49,18 @@ trap 'progress failed "Update failed. Run komainu-update in a terminal to see wh
 # Downloads fail fast on a dead connection (under 2 KB/s for 30 s) and retry, instead of hanging forever.
 CURL=(curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 --speed-limit 2048 --speed-time 30)
 
+# Signed releases (docs/release-signing.md): off until fork/release-signing.pub exists. Fetches the release's signed
+# manifest and prints the SHA256SUMS hash it vouches for, or "unsigned" while an unsigned release is still allowed
+# (fork/release-signing.conf decides). A bad signature, or one for another version or commit, always fails.
+release_check() { # [tag commit]
+  local base="${KOMAINU_RELEASE_BASE:-https://github.com/$OWNER_REPO/releases/download}/v$WANT" f
+  for f in RELEASE.txt RELEASE.txt.minisig; do
+    "${CURL[@]}" -o "$TMP/$f" "$base/$f" 2>/dev/null || rm -f "$TMP/$f"
+  done
+  bun "$FORK/verify-minisign.ts" release --keys "$FORK/release-signing.pub" --conf "$FORK/release-signing.conf" \
+    --version "$WANT" ${1:+--commit "$1"} --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig"
+}
+
 if [ -z "$WANT" ]; then
   WANT="$("${CURL[@]}" -H 'accept: application/vnd.github+json' \
     "https://api.github.com/repos/$OWNER_REPO/releases/latest" 2>/dev/null \
@@ -69,6 +82,17 @@ if [ -d "$REPO/.git" ] && [ -z "${KOMAINU_UPDATE_PULLED:-}" ]; then
     exit 1
   fi
   TARGET="$(git -C "$REPO" rev-parse --verify --quiet "refs/tags/v$WANT^{commit}")"
+  # Checked with the key and checker of the code already installed, before the checkout moves or any code from the
+  # new release runs, so a tampered release can't vouch for itself. The new script then checks SHA256SUMS against
+  # the signed hash.
+  if [ -s "$FORK/release-signing.pub" ]; then
+    progress verify "Checking the signature of v$WANT"
+    if ! KOMAINU_RELEASE_SIGNED="$(release_check "$TARGET")"; then
+      progress failed "Release v$WANT failed its signature check. Not updating."
+      exit 1
+    fi
+    export KOMAINU_RELEASE_SIGNED
+  fi
   if ! git -C "$REPO" merge-base --is-ancestor "$TARGET" HEAD \
     && ! git -C "$REPO" merge --ff-only --quiet "$TARGET"; then
     progress failed "Could not update $REPO to v$WANT (local changes or commits?). Commit or stash them, then retry."
@@ -117,7 +141,16 @@ download() {
   local name="komainu-$OS-$ARCH" ext=tar.gz unpack=-xzf asset expected
   # xz is about a third of the plain binary; macOS tar reads it natively, Linux needs the xz tool.
   if [ "$OS" = darwin ] || command -v xz >/dev/null; then ext=tar.xz; unpack=-xJf; fi
+  # Signed releases: the checksums must be the ones the signature vouches for. Checked here when the git step above
+  # didn't run (an install without .git); a mismatch stops the update rather than falling back to a source build.
+  local signed="${KOMAINU_RELEASE_SIGNED-}"
+  if [ -z "$signed" ] && [ -s "$FORK/release-signing.pub" ]; then
+    signed="$(release_check)" || { progress failed "Release v$WANT failed its signature check. Not updating."; exit 1; }
+  fi
   "${CURL[@]}" -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" || return 1
+  if [ -n "$signed" ] && [ "$signed" != unsigned ] && [ "$(sha256 "$TMP/SHA256SUMS")" != "$signed" ]; then
+    progress failed "The checksums of v$WANT don't match its signature. Not updating."; exit 1
+  fi
   asset="$name.$ext"
   if ! grep -q " \*\{0,1\}$asset\$" "$TMP/SHA256SUMS"; then asset="$name"; unpack=""; fi # older releases: plain binary
   fetch "$base/$asset" "$TMP/$asset" || return 1

@@ -1,13 +1,16 @@
-import { beforeEach, expect, test } from "bun:test"
+import { beforeEach, describe, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { createHash } from "node:crypto"
 import { join } from "node:path"
+import { manifest, testKey } from "./testdata/minisign/sign"
 
 // fork/update.sh moves a git checkout only to the commit a release's tag names (never to main's newest commit),
 // fast-forward only, and never accepts a local tag that disagrees with GitHub's. These tests use a local "origin"
 // whose tagged and newer commits replace update.sh with a stub, so no network is needed and we can see which
 // script the update carried on with.
 const real = readFileSync(join(import.meta.dir, "update.sh"), "utf8")
+const verifier = readFileSync(join(import.meta.dir, "verify-minisign.ts"), "utf8")
 const TAG = "9.9.9-komainu"
 let dir: string, origin: string, user: string, mark: string
 const c: Record<string, string> = {}
@@ -24,11 +27,14 @@ const commit = (repo: string, script: string, msg: string) => {
   git(repo, "commit", "-q", "-m", msg)
   return git(repo, "rev-parse", "HEAD")
 }
-const stub = (label: string) => `#!/usr/bin/env bash\necho "${label} $(git -C "$(dirname "$0")/.." rev-parse HEAD) $KOMAINU_UPDATE_PULLED $*" > "$MARK"\n`
+const stub = (label: string) =>
+  `#!/usr/bin/env bash\necho "${label} $(git -C "$(dirname "$0")/.." rev-parse HEAD) $KOMAINU_UPDATE_PULLED $*" > "$MARK"\n` +
+  `echo "\${KOMAINU_RELEASE_SIGNED-none}" > "$MARK.signed"\n`
 const update = (...args: string[]) => run(join(user, "fork", "update.sh"), ...args)
+let extraEnv: Record<string, string> = {}
 const run = (script: string, ...args: string[]) =>
   Bun.spawnSync(["bash", script, ...args], {
-    env: { PATH: process.env.PATH, HOME: join(dir, "home"), XDG_STATE_HOME: join(dir, "state"), MARK: mark },
+    env: { PATH: process.env.PATH, HOME: join(dir, "home"), XDG_STATE_HOME: join(dir, "state"), MARK: mark, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
   })
@@ -39,6 +45,7 @@ beforeEach(() => {
   origin = join(dir, "origin.git")
   user = join(dir, "user")
   mark = join(dir, "ran")
+  extraEnv = { KOMAINU_RELEASE_BASE: `file://${join(dir, "releases")}` }
   const seed = join(dir, "seed")
   mkdirSync(join(seed, "fork"), { recursive: true })
   mkdirSync(join(dir, "home"))
@@ -101,4 +108,108 @@ test("stops instead of overwriting local changes", () => {
   expect(r.exitCode).toBe(1)
   expect(r.stdout.toString()).toContain(`Could not update ${user} to v${TAG}`)
   expect([head(), existsSync(mark)]).toEqual([c.base, false])
+})
+
+// Signed releases (docs/release-signing.md). The key file and checker are untracked files in the user's checkout,
+// standing for a release that ships them; releases are served from a local folder.
+describe("signed releases", () => {
+  const SUMS = createHash("sha256").update("checksums\n").digest("hex")
+  const key = testKey()
+  const publish = (files: Record<string, string>, version = TAG) => {
+    const at = join(dir, "releases", `v${version}`)
+    mkdirSync(at, { recursive: true })
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(at, name), body)
+  }
+  const signed = (version = TAG, commit = c.release, k = key) => {
+    const m = manifest(version, commit, SUMS)
+    return { "RELEASE.txt": m, "RELEASE.txt.minisig": k.sign(m) }
+  }
+  const trust = (conf?: string) => {
+    writeFileSync(join(user, "fork", "verify-minisign.ts"), verifier)
+    writeFileSync(join(user, "fork", "release-signing.pub"), key.pub)
+    if (conf) writeFileSync(join(user, "fork", "release-signing.conf"), conf)
+  }
+  const refused = (p: ReturnType<typeof update>, why: string) => {
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain(`Release v${TAG} failed its signature check`)
+    expect(p.stderr.toString()).toContain(why)
+    expect([head(), existsSync(mark)]).toEqual([c.base, false])
+  }
+
+  test("off without a key file: nothing is fetched or checked", () => {
+    publish({ "RELEASE.txt": "garbage", "RELEASE.txt.minisig": "garbage" })
+    expect(update(TAG).exitCode).toBe(0)
+    expect(readFileSync(`${mark}.signed`, "utf8").trim()).toBe("none")
+  })
+
+  test("a valid signature moves the checkout and hands the signed checksum hash to the new script", () => {
+    trust()
+    publish(signed())
+    const p = update(TAG)
+    expect(p.exitCode).toBe(0)
+    expect(head()).toBe(c.release)
+    expect(readFileSync(`${mark}.signed`, "utf8").trim()).toBe(SUMS)
+  })
+
+  test("advisory: an unsigned release warns and continues", () => {
+    trust()
+    const p = update(TAG)
+    expect(p.exitCode).toBe(0)
+    expect(p.stderr.toString()).toContain("not signed yet")
+    expect(readFileSync(`${mark}.signed`, "utf8").trim()).toBe("unsigned")
+  })
+
+  test("advisory still refuses a signature from an untrusted key", () => {
+    trust()
+    publish(signed(TAG, c.release, testKey()))
+    refused(update(TAG), "which is not a trusted key")
+  })
+
+  test("refuses a signature for another commit than the tag's", () => {
+    trust()
+    publish(signed(TAG, c.main))
+    refused(update(TAG), "not the tag's commit")
+  })
+
+  test("refuses a signature replayed from another release", () => {
+    trust()
+    publish(signed("9.9.8-komainu"))
+    refused(update(TAG), "is for v9.9.8-komainu, not v9.9.9-komainu")
+  })
+
+  test("required: refuses an unsigned release", () => {
+    trust(`required_from=${TAG}\n`)
+    refused(update(TAG), "signatures are required")
+  })
+
+  test("required: an older release asked for by name still installs, with a warning", () => {
+    trust("required_from=10.0.0-komainu\n")
+    const p = update(TAG)
+    expect(p.exitCode).toBe(0)
+    expect(p.stderr.toString()).toContain("older than v10.0.0-komainu")
+  })
+
+  // Installs without .git skip the step above, so the download checks the signature itself. A tiny project stands
+  // in for the checkout (bun install has nothing to do), and the published SHA256SUMS isn't the signed one.
+  const plain = (withKey: boolean) => {
+    const root = join(dir, "plain")
+    mkdirSync(join(root, "fork"), { recursive: true })
+    writeFileSync(join(root, "package.json"), '{"name":"t","private":true}')
+    writeFileSync(join(root, "fork", "update.sh"), real)
+    writeFileSync(join(root, "fork", "verify-minisign.ts"), verifier)
+    if (withKey) writeFileSync(join(root, "fork", "release-signing.pub"), key.pub)
+    publish({ ...signed(), SHA256SUMS: "tampered\n" })
+    return join(root, "fork", "update.sh")
+  }
+  test("without git: refuses checksums that don't match the signed hash, instead of building from source", () => {
+    const p = run(plain(true), TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
+  })
+  test("after the git step: the new script holds SHA256SUMS to the hash it was handed", () => {
+    extraEnv = { ...extraEnv, KOMAINU_UPDATE_PULLED: "1", KOMAINU_RELEASE_SIGNED: SUMS }
+    const p = run(plain(false), TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
+  })
 })
