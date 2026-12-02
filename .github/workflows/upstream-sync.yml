@@ -1,6 +1,6 @@
 name: upstream-sync
 # Keeps Komainu in step with OpenCode:
-#   1. every 6 hours, look for a new OpenCode release and check its tag is genuine (fork/verify-upstream-tag.sh)
+#   1. every hour, look for a new OpenCode release and check its tag is genuine (fork/verify-upstream-tag.sh)
 #   2. re-apply Komainu's patches to it, build, and run the tests, in a job that can't write anything
 #   3. passed     → a maintainer approves the run in the `release` environment; then fork/UPSTREAM is bumped on
 #                   main and the Komainu release is published, and everyone's komainu offers it
@@ -11,7 +11,10 @@ name: upstream-sync
 # dependency runs. Only the `publish` job can write, it runs none of that code, and it waits for the approval.
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    # Hourly, away from the top of the hour: GitHub runs scheduled workflows on a best-effort basis and drops
+    # some under load, so frequent slots keep a dropped run from delaying a sync for long. A run with nothing
+    # new to release takes about a minute and never reaches `publish`.
+    - cron: "41 * * * *"
   workflow_dispatch:
   push:
     branches: [main]

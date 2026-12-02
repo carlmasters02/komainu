@@ -225,7 +225,7 @@ cd ~/tools/komainu && git pull && fork/update.sh && komainu service restart
 
 ## OpenCode への追従の仕組み
 
-`komainu` は、OpenCode にいくつかの小さなパッチ（コマンド名と専用の設定フォルダ、狛犬のロゴ、終了・再開時の案内）を当てたものです。VSCodium が VS Code に対して行っているのと同じ方法です。それ以外（セキュリティ層、Effort Advisor、利用額トラッカー、コマンド）はすべてプラグインなので、パッチは不要です。GitHub ワークフローが 6 時間ごとに OpenCode の新しいリリースを確認します。パッチが当たり、ビルドとテストが通れば、そのリリースを取り込み、Linux と macOS 向けのビルド済みバイナリ付きで Komainu のリリースを公開します。komainu はそれを更新として案内します。パッチの修正が必要な場合は issue を作成します（4 つ目の小さなパッチで、OpenCode 組み込みの更新機能がこのリリースを参照するようにしています）。詳細は [`fork/README.md`](fork/README.md) を参照してください。
+`komainu` は、OpenCode にいくつかの小さなパッチ（コマンド名と専用の設定フォルダ、狛犬のロゴ、終了・再開時の案内）を当てたものです。VSCodium が VS Code に対して行っているのと同じ方法です。それ以外（セキュリティ層、Effort Advisor、利用額トラッカー、コマンド）はすべてプラグインなので、パッチは不要です。GitHub ワークフローが 1 時間ごとに OpenCode の新しいリリースを確認します。パッチが当たり、ビルドとテストが通れば、そのリリースを取り込み、Linux と macOS 向けのビルド済みバイナリ付きで Komainu のリリースを公開します。komainu はそれを更新として案内します。パッチの修正が必要な場合は issue を作成します（4 つ目の小さなパッチで、OpenCode 組み込みの更新機能がこのリリースを参照するようにしています）。詳細は [`fork/README.md`](fork/README.md) を参照してください。
 
 ### 通常の OpenCode でプラグインとして使う
 ブランディング以外はすべて、通常の OpenCode v2 でも動作します。
