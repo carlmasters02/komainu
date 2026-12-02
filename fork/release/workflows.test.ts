@@ -60,6 +60,13 @@ describe("workflow structure", () => {
     for (const j of Object.values(ci.wf.jobs)) expect(j.permissions).toBeUndefined()
   })
 
+  test("runs hourly off the top of the hour, on main pushes under fork/, and by hand", () => {
+    // GitHub drops some scheduled runs under load (most of them on 2026-12-01/02), so the slots must be frequent.
+    expect(sync.wf.on.schedule).toEqual([{ cron: "41 * * * *" }])
+    expect(sync.wf.on.push).toEqual({ branches: ["main"], paths: ["fork/**", ".github/workflows/upstream-sync.yml"] })
+    expect(Object.keys(sync.wf.on).sort()).toEqual(["push", "schedule", "workflow_dispatch"])
+  })
+
   test("the only write job waits for approval in the release environment", () => {
     const p = sync.wf.jobs.publish
     expect(p.environment).toBe("release")

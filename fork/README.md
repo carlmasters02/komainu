@@ -28,7 +28,7 @@ fork/install.sh
 The build takes about a minute the first time, then seconds. Then run `komainu` in any project (`komainu auth login` first, if you want to use your own account).
 
 ## Staying in sync with OpenCode
-`.github/workflows/upstream-sync.yml` runs every 6 hours:
+`.github/workflows/upstream-sync.yml` runs every hour (GitHub may delay or drop scheduled runs, so the slots are frequent):
 - **New OpenCode release, patches apply, build and tests pass** → the run waits for a maintainer to approve it in the `release` environment, then bumps `fork/UPSTREAM` on main and publishes a release `vX.Y.Z-komainu` with binaries for linux-x64, linux-arm64, darwin-arm64 and darwin-x64 as `.tar.xz` (what `komainu-update` downloads, about a third of the size), `.tar.gz` (fallback when `xz` is missing) and the plain binary (for older update scripts), plus `SHA256SUMS`.
 - **Patches conflict or tests fail** → an issue. Fix the patches as below and push; the push prepares the release, which publishes once approved.
 
