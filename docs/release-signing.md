@@ -81,6 +81,7 @@ In required mode, a release can't be installed until it is signed: sign it soon 
 
 - The first install trusts whatever `fork/release-signing.pub` it gets (trust on first use).
 - A signature means the owner approved the release, not that the code is free of bugs.
-- Downgrades: a signed older release that GitHub reports as "latest" would be installed. Refusing versions older
-  than the installed one is a separate change.
+- Downgrades: `komainu upgrade`, the update notice and `/update` never step back to an older release, but
+  `komainu-update` run from a terminal with no version would install a signed older release that GitHub reports as
+  "latest". Refusing that there too is a separate change.
 - `--source` builds without `.git` aren't checked: they build the code already on disk.

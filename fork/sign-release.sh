@@ -19,7 +19,8 @@ refs="$(git ls-remote "$REPO_URL.git" "refs/tags/v$V" "refs/tags/v$V^{}")"
 COMMIT="$(awk '$2 ~ /\^\{\}$/ {print $1}' <<<"$refs")"; [ -n "$COMMIT" ] || COMMIT="$(awk '{print $1; exit}' <<<"$refs")"
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "✗ no tag v$V on GitHub" >&2; exit 1; }
 curl -fsSL -o "$OUT/SHA256SUMS" "$REPO_URL/releases/download/v$V/SHA256SUMS"
-SUMS="$(sha256sum "$OUT/SHA256SUMS" | cut -d' ' -f1)"
+# macOS has shasum but not sha256sum unless GNU coreutils is installed.
+SUMS="$(if command -v sha256sum >/dev/null; then sha256sum "$OUT/SHA256SUMS"; else shasum -a 256 "$OUT/SHA256SUMS"; fi | cut -d' ' -f1)"
 printf 'komainu-release v1\nversion %s\ncommit %s\nsha256sums %s\n' "$V" "$COMMIT" "$SUMS" > "$OUT/RELEASE.txt"
 
 echo "Release v$V"
