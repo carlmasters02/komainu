@@ -22,6 +22,20 @@ Attestations show where a file was built, which is useful, but they can't tell a
 attacker ran through the same workflow. They could be added later as a second, independent record, as a separate
 decision because they widen the `publish` job's permissions.
 
+### Which verifier
+
+The signature maths is Bun's built-in `node:crypto` (BoringSSL's Ed25519 and BLAKE2b-512), which every Komainu
+install already has. `fork/verify-minisign.ts` only reads minisign's documented file formats and applies Komainu's
+rules; fixed test vectors made by minisign itself pin that reading. The alternatives were weighed:
+
+- **The `minisign` program:** not installed by default anywhere, so required mode would break updates for most users.
+- **OpenSSH signatures (`ssh-keygen -Y verify`):** a well-established verifier, but `ssh-keygen` isn't present on
+  every Linux machine or container (it was missing from the machine this was built on), and a missing verifier
+  would block updates in required mode.
+- **An npm minisign library:** a new runtime dependency in the update path, for a few dozen lines of parsing.
+
+Only minisign's current, prehashed signature format is accepted. The legacy format (`minisign -l`) is refused.
+
 ## How it works
 
 1. The workflow publishes a release as today, after the owner approves it in the `release` environment.
@@ -44,6 +58,22 @@ decision because they widen the `publish` job's permissions.
 The key file can list several keys, so a new key can be added before the old one is retired. Changing the key file
 takes a release signed with a key users already trust.
 
+### Rules the updater applies once a key is present
+
+- **No stepping back on GitHub's say-so.** When no version is named, the updater takes GitHub's latest release and
+  refuses it if it is older than the installed code. A named version may be older: that is a rollback you asked for.
+- **Signatures bind version, commit and checksums.** A signature for another version (an old signature replayed) or
+  for another commit than the tag's is refused, and `SHA256SUMS` must have the signed hash.
+- **Checked before anything moves or runs.** The key and checker of the installed code check the release before the
+  checkout moves. A rejected tag is deleted again, so a corrected release can still be fetched.
+- **Revoked keys stay revoked.** A `revoked <KEY ID>` line in `fork/release-signing.pub` refuses that key. The updater
+  also remembers revoked keys in `~/.local/state/komainu/release-keys-revoked`, so rolling back to an older release
+  whose key file still trusts the key doesn't bring it back.
+- **Missing, empty or broken files.** A missing or empty signature or manifest counts as unsigned. A malformed one, a
+  broken key file, a broken `release-signing.conf` or a damaged revocation list fails the update.
+- **No fallback around a failure.** A failed signature or checksum check stops the update. It never falls back to a
+  source build or an older copy.
+
 ## Modes
 
 | Files on `main` | Behaviour |
@@ -52,10 +82,11 @@ takes a release signed with a key users already trust.
 | `release-signing.pub` only | Advisory: a signature must be valid if present; a missing one warns and continues |
 | Also `fork/release-signing.conf` with `required_from=<version>` | Required from that version on: unsigned releases are refused |
 
-A signature that is present but wrong (unknown key, altered file, another version or commit) fails in every mode.
-In required mode an older, unsigned release still installs when asked for by name, with a warning, so users can roll
-back. A broken `release-signing.conf` fails closed. Updaters from before this change ignore the new files, so signed
-releases install everywhere.
+A signature that is present but wrong (unknown or revoked key, altered file, another version or commit) fails in
+every mode. In required mode every release must be signed, whatever version number it claims. The one exception is a
+rollback you name yourself, to a release older than both the installed code and `required_from`: it installs with a
+warning. (`/update` names versions too, but it only offers newer releases, so it never gets that exception.) Updaters
+from before this change ignore the new files, so signed releases install everywhere.
 
 ## Owner steps (not done; each needs the owner)
 
@@ -69,19 +100,19 @@ releases install everywhere.
 
 In required mode, a release can't be installed until it is signed: sign it soon after approving it.
 
-## Key loss or compromise
+## Key rotation, loss or compromise
 
-- **Lost key:** sign the next release with the backup key and replace the lost key in `fork/release-signing.pub`.
-  If both are lost, users who already require signatures must reinstall from a checkout they verify by hand.
-- **Compromised key:** remove it from `fork/release-signing.pub` in a release signed with the backup key, and say so
-  in the release notes. Anyone who installs a release signed by the stolen key before that is exposed, so keep the
-  key offline and password-protected.
+- **Rotation:** add the new key to `fork/release-signing.pub` in a release signed with the old key. Sign with the new
+  key from the next release on, then remove the old key.
+- **Lost key:** sign the next release with the backup key and remove the lost key. If both are lost, users who
+  already require signatures must reinstall from a checkout they verify by hand.
+- **Compromised key:** in a release signed with the backup key, replace its line with `revoked <KEY ID>` and say so in
+  the release notes. Users who haven't installed that release yet still trust the stolen key, so keep the key offline
+  and password-protected (or on a hardware token).
 
 ## Not covered
 
-- The first install trusts whatever `fork/release-signing.pub` it gets (trust on first use).
+- The first install, and the update that first adds a key, trust whatever `fork/release-signing.pub` they get (trust
+  on first use). Publish the key IDs in the README and release notes so users can compare them.
 - A signature means the owner approved the release, not that the code is free of bugs.
-- Downgrades: `komainu upgrade`, the update notice and `/update` never step back to an older release, but
-  `komainu-update` run from a terminal with no version would install a signed older release that GitHub reports as
-  "latest". Refusing that there too is a separate change.
 - `--source` builds without `.git` aren't checked: they build the code already on disk.

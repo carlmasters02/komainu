@@ -6,7 +6,7 @@
 #   komainu-update 2.3.2-komainu    # update to a specific release
 #   fork/update.sh --source         # skip the prebuilt download and build from source
 # Env: KOMAINU_BIN_DIR (where komainu is installed, default ~/.local/bin),
-#      KOMAINU_RELEASE_BASE (download base URL, for testing)
+#      KOMAINU_RELEASE_BASE, KOMAINU_RELEASE_API (download and API base URLs, for testing)
 # Signed releases (docs/release-signing.md) are checked once fork/release-signing.pub exists.
 set -euo pipefail
 
@@ -24,6 +24,19 @@ for arg in "$@"; do
     *) WANT="${arg#v}" ;;
   esac
 done
+
+# What the installed code is, and whether you named the version. The first run works these out and hands them to the
+# script it pulls (which carries the new release's files); anything inherited from elsewhere is dropped.
+checkout_version() {
+  [ -s "$FORK/UPSTREAM" ] || return 0
+  printf '%s-komainu%s' "$(sed 's/^v//' "$FORK/UPSTREAM")" "$([ -s "$FORK/REVISION" ] && printf '.%s' "$(cat "$FORK/REVISION")")"
+}
+if [ -z "${KOMAINU_UPDATE_PULLED:-}" ]; then
+  unset KOMAINU_RELEASE_SIGNED
+  KOMAINU_UPDATE_EXPLICIT=no; [ -n "$WANT" ] && KOMAINU_UPDATE_EXPLICIT=yes
+  KOMAINU_UPDATE_INSTALLED="$(checkout_version)"
+  export KOMAINU_UPDATE_EXPLICIT KOMAINU_UPDATE_INSTALLED
+fi
 
 # Progress: a live line in a terminal, and a small JSON file that komainu shows while /update runs.
 TTY=false; [ -t 1 ] && TTY=true
@@ -54,16 +67,18 @@ CURL=(curl -fsSL --connect-timeout 15 --retry 3 --retry-delay 2 --speed-limit 20
 # (fork/release-signing.conf decides). A bad signature, or one for another version or commit, always fails.
 release_check() { # [tag commit]
   local base="${KOMAINU_RELEASE_BASE:-https://github.com/$OWNER_REPO/releases/download}/v$WANT" f
-  for f in RELEASE.txt RELEASE.txt.minisig; do
-    "${CURL[@]}" -o "$TMP/$f" "$base/$f" 2>/dev/null || rm -f "$TMP/$f"
+  for f in RELEASE.txt RELEASE.txt.minisig; do # a few hundred bytes each
+    "${CURL[@]}" --max-filesize 65536 -o "$TMP/$f" "$base/$f" 2>/dev/null || rm -f "$TMP/$f"
   done
   bun "$FORK/verify-minisign.ts" release --keys "$FORK/release-signing.pub" --conf "$FORK/release-signing.conf" \
-    --version "$WANT" ${1:+--commit "$1"} --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig"
+    --version "$WANT" --installed "${KOMAINU_UPDATE_INSTALLED:-}" --explicit "${KOMAINU_UPDATE_EXPLICIT:-no}" \
+    --revoked "$STATE/release-keys-revoked" ${1:+--commit "$1"} \
+    --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig"
 }
 
 if [ -z "$WANT" ]; then
   WANT="$("${CURL[@]}" -H 'accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$OWNER_REPO/releases/latest" 2>/dev/null \
+    "${KOMAINU_RELEASE_API:-https://api.github.com}/repos/$OWNER_REPO/releases/latest" 2>/dev/null \
     | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1 || true)"
 fi
 
@@ -77,6 +92,7 @@ if [ -d "$REPO/.git" ] && [ -z "${KOMAINU_UPDATE_PULLED:-}" ]; then
     exit 1
   fi
   # A tag that already exists here with a different commit is never overwritten: the fetch fails instead.
+  HAD_TAG="$(git -C "$REPO" rev-parse --verify --quiet "refs/tags/v$WANT" || true)"
   if ! git -C "$REPO" fetch --quiet --no-tags origin "refs/tags/v$WANT:refs/tags/v$WANT"; then
     progress failed "Could not get release v$WANT from GitHub (or it differs from the copy already here)."
     exit 1
@@ -88,6 +104,8 @@ if [ -d "$REPO/.git" ] && [ -z "${KOMAINU_UPDATE_PULLED:-}" ]; then
   if [ -s "$FORK/release-signing.pub" ]; then
     progress verify "Checking the signature of v$WANT"
     if ! KOMAINU_RELEASE_SIGNED="$(release_check "$TARGET")"; then
+      # Don't keep a rejected tag: it would block fetching a corrected one later.
+      [ -n "$HAD_TAG" ] || git -C "$REPO" tag -d "v$WANT" >/dev/null 2>&1 || true
       progress failed "Release v$WANT failed its signature check. Not updating."
       exit 1
     fi

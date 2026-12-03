@@ -124,9 +124,11 @@ describe("signed releases", () => {
     const m = manifest(version, commit, SUMS)
     return { "RELEASE.txt": m, "RELEASE.txt.minisig": k.sign(m) }
   }
-  const trust = (conf?: string) => {
+  // The installed code is v9.9.8-komainu unless a test says otherwise; the release on offer is v9.9.9-komainu.
+  const trust = (conf?: string, installed = "v9.9.8", keys = key.pub) => {
     writeFileSync(join(user, "fork", "verify-minisign.ts"), verifier)
-    writeFileSync(join(user, "fork", "release-signing.pub"), key.pub)
+    writeFileSync(join(user, "fork", "release-signing.pub"), keys)
+    writeFileSync(join(user, "fork", "UPSTREAM"), `${installed}\n`)
     if (conf) writeFileSync(join(user, "fork", "release-signing.conf"), conf)
   }
   const refused = (p: ReturnType<typeof update>, why: string) => {
@@ -134,6 +136,14 @@ describe("signed releases", () => {
     expect(p.stdout.toString()).toContain(`Release v${TAG} failed its signature check`)
     expect(p.stderr.toString()).toContain(why)
     expect([head(), existsSync(mark)]).toEqual([c.base, false])
+    // The rejected tag isn't kept, so a corrected release can still be fetched later.
+    expect(git(user, "tag", "-l", `v${TAG}`)).toBe("")
+  }
+  const latest = (version: string) => {
+    const at = join(dir, "api", "repos", "carlmasters02", "komainu", "releases")
+    mkdirSync(at, { recursive: true })
+    writeFileSync(join(at, "latest"), JSON.stringify({ tag_name: `v${version}` }))
+    extraEnv = { ...extraEnv, KOMAINU_RELEASE_API: `file://${join(dir, "api")}` }
   }
 
   test("off without a key file: nothing is fetched or checked", () => {
@@ -182,12 +192,45 @@ describe("signed releases", () => {
     refused(update(TAG), "signatures are required")
   })
 
-  test("required: an older release asked for by name still installs, with a warning", () => {
+  test("required: a new release can't skip signing by claiming a version below required_from", () => {
     trust("required_from=10.0.0-komainu\n")
+    refused(update(TAG), "signatures are required from v10.0.0-komainu")
+  })
+
+  test("required: an unsigned rollback asked for by name to a release from before signing installs, with a warning", () => {
+    trust("required_from=10.0.0-komainu\n", "v10.0.0")
     const p = update(TAG)
     expect(p.exitCode).toBe(0)
-    expect(p.stderr.toString()).toContain("older than v10.0.0-komainu")
+    expect(p.stderr.toString()).toContain("older release from before signing")
   })
+
+  test("the latest release on GitHub is used and checked when no version is named", () => {
+    trust()
+    publish(signed())
+    latest(TAG)
+    const p = update()
+    expect(p.exitCode).toBe(0)
+    expect(readFileSync(mark, "utf8").trim()).toBe(`release ${c.release} 1 ${TAG}`)
+    expect(readFileSync(`${mark}.signed`, "utf8").trim()).toBe(SUMS)
+  })
+
+  test("never steps back when GitHub's latest release is older than the installed code", () => {
+    trust(undefined, "v10.0.0")
+    publish(signed())
+    latest(TAG)
+    refused(update(), "older than the installed v10.0.0-komainu; not stepping back")
+  })
+
+  test("a revoked key stays refused after an older key file trusts it again", () => {
+    const keyId = Buffer.from(key.pub.split("\n")[1], "base64").subarray(2, 10).reverse().toString("hex").toUpperCase()
+    trust(undefined, "v9.9.8", `${key.pub}revoked ${keyId}\n`)
+    publish(signed())
+    refused(update(TAG), "has been revoked")
+    expect(readFileSync(join(dir, "state", "komainu", "release-keys-revoked"), "utf8")).toBe(`${keyId}\n`)
+    trust(undefined, "v9.9.8", key.pub) // as if an older release, from before the revocation, were installed
+    refused(update(TAG), "has been revoked")
+  })
+
 
   // Installs without .git skip the step above, so the download checks the signature itself. A tiny project stands
   // in for the checkout (bun install has nothing to do), and the published SHA256SUMS isn't the signed one.
@@ -206,8 +249,14 @@ describe("signed releases", () => {
     expect(p.exitCode).toBe(1)
     expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
   })
+  test("without git: ignores a signature result inherited from the environment", () => {
+    extraEnv = { ...extraEnv, KOMAINU_RELEASE_SIGNED: "unsigned" }
+    const p = run(plain(true), TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
+  })
   test("after the git step: the new script holds SHA256SUMS to the hash it was handed", () => {
-    extraEnv = { ...extraEnv, KOMAINU_UPDATE_PULLED: "1", KOMAINU_RELEASE_SIGNED: SUMS }
+    extraEnv = { ...extraEnv, KOMAINU_UPDATE_PULLED: "1", KOMAINU_RELEASE_SIGNED: SUMS, KOMAINU_UPDATE_EXPLICIT: "yes" }
     const p = run(plain(false), TAG)
     expect(p.exitCode).toBe(1)
     expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
