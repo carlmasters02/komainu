@@ -8,13 +8,35 @@ import { dirname, join, relative } from "node:path"
 // escapes all need link entries in the archive (docs/dependency-advisories.md). Komainu relies on pacote dropping every
 // hardlink and symlink entry before node-tar sees it. This checks that, against the dependencies of each OpenCode build
 // in fork/.work: the release workflow builds there and runs these tests, so an upstream change that loses the filter
-// stops the release. Without a build (plain CI) there is nothing to check and the test is skipped.
+// stops the release. Without a build (plain CI) there is nothing to check and the test is skipped. It never skips in
+// the release workflow, and a build it doesn't recognise fails instead of being passed over.
 const work = join(import.meta.dir, ".work")
-const trees = existsSync(work)
-  ? readdirSync(work)
-      .filter((d) => d.startsWith("opencode-") && existsSync(join(work, d, "packages", "util", "package.json")))
-      .map((d) => join(work, d))
-  : []
+const trees = existsSync(work) ? readdirSync(work).filter((d) => d.startsWith("opencode-")).map((d) => join(work, d)) : []
+// upstream-sync names the OpenCode tag it just built in TAG (see .github/workflows/upstream-sync.yml).
+const releaseBuild = process.env.GITHUB_WORKFLOW === "upstream-sync" ? process.env.TAG || "(TAG not set)" : undefined
+
+test("the release workflow always checks the OpenCode build it is about to ship", () => {
+  if (!releaseBuild) return
+  expect(trees).toContain(join(work, `opencode-${releaseBuild}`))
+})
+
+// The check above relies on how upstream-sync runs the tests; this fails if that changes, rather than letting the
+// guard go quiet: the workflow's name, TAG in the test step's environment, `bun test` there, and adoption waiting for
+// that step to pass.
+test("upstream-sync runs this guard on the tree it built, and adopts nothing if it fails", () => {
+  type Step = { name?: string; id?: string; if?: string; env?: Record<string, string>; run?: string }
+  const wf = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "upstream-sync.yml"), "utf8")) as {
+    name: string
+    jobs: { build: { steps: Step[] } }
+  }
+  const steps = wf.jobs.build.steps
+  const tests = steps.find((st) => st.id === "tests")
+  expect(wf.name).toBe("upstream-sync")
+  expect(tests?.env?.TAG).toBe("${{ steps.latest.outputs.latest }}")
+  expect(tests?.run).toMatch(/^\s*bun run typecheck && bun test( |$)/m)
+  expect(steps.find((st) => st.id === "adopt")?.if).toContain("steps.tests.outcome == 'success'")
+  expect(steps.find((st) => st.id === "build")?.run).toContain('fork/build.sh "$TAG"')
+})
 
 type Entry = { name: string; type: "0" | "1" | "2"; body?: string; link?: string }
 // A minimal ustar archive, gzipped like an npm tarball.
@@ -56,6 +78,8 @@ const linksIn = (root: string, skip: string) => {
 
 test.skipIf(trees.length === 0)("npm packages are unpacked without any hardlink or symlink entries", async () => {
   for (const tree of trees) {
+    // Fails, rather than skips, if OpenCode moves its npm installer: the guard must then be updated, not dropped.
+    expect(existsSync(join(tree, "packages", "util", "src", "npm.ts"))).toBe(true)
     const arborist = dirname(realpathSync(Bun.resolveSync("@npmcli/arborist/package.json", join(tree, "packages", "util"))))
     const pacoteDir = dirname(realpathSync(Bun.resolveSync("pacote/package.json", arborist)))
     const pacote = require(pacoteDir)

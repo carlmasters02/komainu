@@ -5,40 +5,45 @@ the evidence, and when to look again.
 
 ## node-tar 7.x (assessed 2026-12-03)
 
-**Status: not affected in a way that matters for Komainu.** No dependency change is needed. A test guards the reason.
-
-**The advisories.** As of 2026-12-03, `npm audit` reports 20 advisories against node-tar 7.5.22 and 7.5.23. Only
-GHSA-ph3c-p786-j4rp is fixed in 7.x (7.5.24). The rest are fixed only in tar 8.0.0 or later:
-
-- **Escaping the extraction directory through link entries.** Symlink and hardlink containment bypasses:
-  GHSA-mhqm-9wj8-w7r4, GHSA-jmj2-9c5q-vw73, GHSA-hqgx-p3r3-2cfg, GHSA-gvrf-jx37-rjv5, GHSA-6wwr-g865-f46r,
-  GHSA-4pf9-5fpx-xmr6, GHSA-3wwj-8j6r-q339, and the linkpath injection GHSA-ffhw-4r4q-5cwv. All of them need a
-  hardlink or symlink entry to be extracted.
-- **Header-parsing differentials**, where tar and other tools read different file names or contents from one archive:
-  GHSA-rgjp-p5j7-w36x, GHSA-qv2w-fc3h-pm27, GHSA-p96f-8xj2-g85p, GHSA-mpg7-vg3p-wc3m, GHSA-wpwg-r92p-fjjh.
-- **Resource exhaustion, hangs and crashes:** GHSA-7c32-79xj-j3jp, GHSA-xm6h-2993-3ch9, GHSA-9hmx-4f52-v64x,
-  GHSA-98v3-7xjr-fg83, GHSA-72fp-85cc-g945, GHSA-25mm-r35j-6hgm, GHSA-ph3c-p786-j4rp.
+**Status: mitigated on Komainu's only path, with availability risks remaining. Not patched.** No dependency change is
+possible without breaking package installs (see below). A test guards the mitigation.
 
 **Where Komainu uses node-tar.** The Komainu binary is OpenCode v2.4.3 with Komainu's patches, and it bundles tar
 7.5.22. The only runtime caller is npm package installation: plugins, provider SDKs and formatters, installed with
 `@npmcli/arborist` (`packages/util/src/npm.ts`), which unpacks with pacote 21.5.1. That code runs in Komainu's main
-process, not inside the shell sandbox. In Komainu's own workspace, tar 7.5.23 comes in only through the dev dependency
-`@opencode/plugin`; the Komainu binary provides that package at runtime. OpenCode's other archive handling is in build scripts, not the shipped CLI.
+process, not inside the shell sandbox. Install scripts are off. Registry tarballs are checked against the integrity
+hash the registry publishes, so a malicious archive has to come from the package's publisher. In Komainu's own
+workspace, tar 7.5.23 comes in only through the dev dependency `@opencode/plugin`; the Komainu binary provides that
+package at runtime. OpenCode's other archive handling is in build scripts, not the shipped CLI.
 
-**Why it isn't exploitable through that path.**
+**The advisories.** As of 2026-12-03, `npm audit` reports 20 against tar 7.5.22 and 7.5.23. pacote's extraction
+filter keeps only file entries and drops every hardlink and symlink entry before node-tar acts on it.
 
-- pacote's extraction filter keeps only file entries. Every hardlink and symlink entry is dropped before node-tar
-  acts on it, so the whole escape group can't be reached. `fork/npm-extract.test.ts` checks this against each
-  OpenCode build. With the filter removed, the test fails.
-- The parsing and exhaustion bugs need an archive from the package's publisher. For registry packages, pacote checks
-  the tarball against the integrity hash the registry publishes. Komainu installs these packages to run their code
-  (with install scripts off), so a malicious publisher already has more than these bugs offer. The remaining risk is
-  that a hostile package hangs or crashes Komainu while it is being installed.
+| Group | Advisories | Status for Komainu |
+|---|---|---|
+| Escaping the extraction directory through link entries | GHSA-mhqm-9wj8-w7r4, GHSA-jmj2-9c5q-vw73, GHSA-hqgx-p3r3-2cfg, GHSA-gvrf-jx37-rjv5, GHSA-6wwr-g865-f46r, GHSA-4pf9-5fpx-xmr6, GHSA-3wwj-8j6r-q339, GHSA-ffhw-4r4q-5cwv | **Mitigated, not patched.** All need a link entry extracted; pacote drops them. `fork/npm-extract.test.ts` checks this on every OpenCode build. |
+| Header-parsing differentials (tar and other tools read different names or contents) | GHSA-rgjp-p5j7-w36x, GHSA-qv2w-fc3h-pm27, GHSA-p96f-8xj2-g85p, GHSA-mpg7-vg3p-wc3m, GHSA-wpwg-r92p-fjjh | **Reachable, no added capability.** Exploiting them takes the package's publisher, whose code Komainu installs in order to run it. The risk is the same as installing that package at all. |
+| Resource exhaustion, hangs and crashes | GHSA-7c32-79xj-j3jp, GHSA-xm6h-2993-3ch9, GHSA-9hmx-4f52-v64x, GHSA-98v3-7xjr-fg83, GHSA-72fp-85cc-g945, GHSA-25mm-r35j-6hgm | **Remaining availability risk.** A hostile package could hang or crash Komainu while it installs. Some may not be reachable through pacote (link-dependent or sync-only); they weren't reproduced. |
+| PAX size `Infinity` when re-packing | GHSA-ph3c-p786-j4rp | **Patched upstream in 7.5.24, but not in the build.** Komainu never re-packs archives. |
+
+**Fully patched dependencies: none.** Every fix except GHSA-ph3c-p786-j4rp exists only in tar 8.0.0 or later.
 
 **Why not override tar to 8.x.** pacote 21.5.1 (OpenCode's) and 22.0.2 (latest) both require tar `^7.4.3`. With tar
 8.1.0 swapped in, `pacote.extract` fails at once (`this.dest.on is not a function`), because tar 8 changed how its
 extractor accepts piped input. An override would break plugin and provider installation for no security gain on
 this path.
 
-**Look again when** pacote or `@npmcli/arborist` moves to tar 8, OpenCode stops using pacote's filter (the guard test
-fails), or a node-tar advisory affects file entries that pacote extracts.
+**Upstream status (checked 2026-12-03).**
+
+| Package | Latest | Uses |
+|---|---|---|
+| tar | 8.1.0 | latest 7.x is 7.5.24 |
+| pacote | 22.0.2 | tar `^7.4.3` |
+| @npmcli/arborist | 10.0.5 | pacote `^22.0.0` |
+| npm | 12.2.3 | pacote `^22.0.1` |
+
+Re-check at each OpenCode adoption, or when an assignment touches dependencies. Adopt the fix when pacote, or the
+OpenCode release Komainu builds, moves to tar 8, or when a 7.x release fixes the availability advisories.
+
+**Look again sooner if** the guard test fails (OpenCode stopped using pacote's filter), or a node-tar advisory
+affects file entries that pacote extracts.
