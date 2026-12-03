@@ -32,7 +32,8 @@ read -r -p "Sign this release? [y/N] " ok
 [ "$ok" = y ] || [ "$ok" = Y ] || { echo "Not signed."; exit 1; }
 
 minisign -S -s "$KEY" -m "$OUT/RELEASE.txt" -t "komainu v$V commit $COMMIT"
-got="$(bun "$FORK/verify-minisign.ts" release --keys "$FORK/release-signing.pub" --version "$V" --commit "$COMMIT" \
+got="$(bun "$FORK/verify-minisign.ts" release --keys "$FORK/release-signing.pub" --version "$V" --installed "" --explicit yes \
+  --commit "$COMMIT" \
   --manifest "$OUT/RELEASE.txt" --signature "$OUT/RELEASE.txt.minisig")"
 [ "$got" = "$SUMS" ] || { echo "✗ the new signature doesn't verify against fork/release-signing.pub" >&2; exit 1; }
 echo "✓ signed and verified. Upload with:"
