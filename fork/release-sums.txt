@@ -1,0 +1,16 @@
+# Komainu releases published before signed releases, with the SHA256 of each release's SHA256SUMS.
+# Used only in required mode, for an unsigned rollback you ask for by name (docs/release-signing.md).
+# Generated 2026-12-04 from the published GitHub releases; add a release here only before signing starts.
+2.3.2-komainu 32dfcc7da07dbf8dfd527f9b4a0344d9d130c07846291cb446636be9281b66ff
+2.3.2-komainu.1 725665263b3d8578b43828191c27a493b0d59d09f0f07ffcaba7df5649fd5a31
+2.3.2-komainu.2 c93e02fd304640e13ff29ec3d9d637f379e0a2ba79b29faf644b9a1c66dbc94f
+2.3.2-komainu.3 fce3cf327f7e969bf5289d29721f56985e6783f00f2d73011a9b5a6135b4eabc
+2.3.2-komainu.4 1a6d9318c620640292aecb3f333545d89af54f62d3186803f54416d13a9c8c93
+2.3.2-komainu.5 d36bd4c16f6d989e3590078567972543a3b274174aa2713a0e1aa4109d64e821
+2.4.0-komainu 5e4fb879313143a448c45e7ab29092e635182ab7cfbdc4c142e5be605b67ce73
+2.4.1-komainu 19f03d91129f432df82b1b016b2f5e0925ffd1e6297b81b7e225d43280c33797
+2.4.2-komainu abba3b7a55c4d8539b26538ee3c5b93a5d814f269813f4ca8068a98e1d9a17f1
+2.4.2-komainu.1 e6d4d7e42ba434b5f2444490f0c0cfb6f15a2041466f700c1d102b1ea44c99e7
+2.4.3-komainu a948598c3d1b73e6e836623fa1cec98a09e3c3bf3bbb4bfeb38fe847c96aecc8
+2.4.3-komainu.1 6e74fdec721f287d494a7f83028ad5d172ec864144e4f295e9bf6ba91d86cfd8
+2.4.4-komainu 8120458d20fdb24262821532b99985507c4087824c4d7f4ffcad18cde5726e5e

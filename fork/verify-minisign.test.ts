@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { checkRelease, compareVersions, parseKeyFile, parseManifest, parsePolicy, parsePublicKeys, rememberRevoked, verifySignature } from "./verify-minisign"
+import { checkRelease, compareVersions, parseKeyFile, parseKnownReleases, parseManifest, parsePolicy, parsePublicKeys, rememberRevoked, verifySignature } from "./verify-minisign"
 import { manifest, testKey } from "./testdata/minisign/sign"
 
 // Vectors made with minisign 0.11 and a throwaway TEST key whose secret half was destroyed (see testdata/minisign).
@@ -144,13 +144,23 @@ describe("checkRelease", () => {
     for (const explicit of [false, true])
       expect(() => checkRelease({ ...base, conf, explicit, version: "2.9.9-komainu", ...unsigned })).toThrow("not signed")
   })
-  test("required: an unsigned rollback, asked for by name, to a release from before signing installs with a warning", () => {
+  test("required: an unsigned rollback you name must be a known release, and is held to its listed checksums", () => {
     const warned: string[] = []
     const rollback = { ...base, conf: required, explicit: true, version: "2.4.2-komainu", ...unsigned }
-    expect(checkRelease(rollback, (w) => warned.push(w))).toBe("unsigned")
-    expect(warned[0]).toContain("older release from before signing")
+    // An old-looking version alone isn't enough: a tag made later, or a release with replaced files, isn't listed.
+    expect(() => checkRelease(rollback)).toThrow("isn't on the list of known releases")
+    expect(() => checkRelease({ ...rollback, known: `2.4.1-komainu ${SUMS}\n` })).toThrow("isn't on the list")
+    expect(checkRelease({ ...rollback, known: `# list\n2.4.2-komainu ${SUMS}\n` }, (w) => warned.push(w))).toBe(SUMS)
+    expect(warned[0]).toContain("checked against the list of known releases")
     // A rollback to a release from after signing started still needs its signature.
-    expect(() => checkRelease({ ...rollback, installed: "2.6.0-komainu", version: "2.5.1-komainu" })).toThrow("not signed")
+    expect(() => checkRelease({ ...rollback, installed: "2.6.0-komainu", version: "2.5.1-komainu", known: `2.5.1-komainu ${SUMS}\n` })).toThrow("not signed")
+    // Not named by you (GitHub's latest): no exception, listed or not.
+    expect(() => checkRelease({ ...rollback, explicit: false, known: `2.4.2-komainu ${SUMS}\n` })).toThrow("not stepping back")
+  })
+  test("the known-releases list is strict", () => {
+    for (const bad of ["2.4.2-komainu abc\n", `main ${SUMS}\n`, `2.4.2-komainu ${SUMS}\n2.4.2-komainu ${SUMS}\n`])
+      expect(() => parseKnownReleases(bad)).toThrow("release-sums.txt")
+    expect(parseKnownReleases(readFileSync(join(import.meta.dir, "release-sums.txt"), "utf8")).size).toBeGreaterThan(10)
   })
   test("never steps back to an older release that GitHub calls latest", () => {
     const old = { ...base, installed: "2.6.0-komainu" }

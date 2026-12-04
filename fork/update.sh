@@ -74,14 +74,22 @@ release_check() { # [tag commit]
   # otherwise be wherever the update was started.
   (cd "$FORK" && bun ./verify-minisign.ts release --keys "$FORK/release-signing.pub" --conf "$FORK/release-signing.conf" \
     --version "$WANT" --installed "${KOMAINU_UPDATE_INSTALLED:-}" --explicit "${KOMAINU_UPDATE_EXPLICIT:-no}" \
-    --revoked "$STATE/release-keys-revoked" ${1:+--commit "$1"} \
+    --revoked "$STATE/release-keys-revoked" --known "$FORK/release-sums.txt" ${1:+--commit "$1"} \
     --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig")
 }
 
-if [ -z "$WANT" ]; then
-  WANT="$("${CURL[@]}" -H 'accept: application/vnd.github+json' \
+latest_release() {
+  "${CURL[@]}" -H 'accept: application/vnd.github+json' \
     "${KOMAINU_RELEASE_API:-https://api.github.com}/repos/$OWNER_REPO/releases/latest" 2>/dev/null \
-    | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1 || true)"
+    | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1 || true
+}
+if [ -z "$WANT" ]; then
+  WANT="$(latest_release)"
+# /update names the version GitHub calls latest, so a named version only counts as your own choice (a possible
+# rollback) when it isn't GitHub's latest. If that can't be checked, it doesn't count. Only matters once a key exists.
+elif [ -z "${KOMAINU_UPDATE_PULLED:-}" ] && [ -s "$FORK/release-signing.pub" ]; then
+  latest="$(latest_release)"
+  if [ -z "$latest" ] || [ "$latest" = "$WANT" ]; then KOMAINU_UPDATE_EXPLICIT=no; fi
 fi
 
 # The code moves only to the commit that release's tag names, never to whatever main holds right now, so the
@@ -155,6 +163,8 @@ fetch() { # url dest
   wait "$pid"
 }
 
+stop() { progress failed "$1 Not updating."; exit 1; }
+
 download() {
   [ -n "$OS" ] && [ -n "$ARCH" ] || return 1
   local base="${KOMAINU_RELEASE_BASE:-https://github.com/$OWNER_REPO/releases/download}/v$WANT"
@@ -167,23 +177,27 @@ download() {
   if [ -z "$signed" ] && [ -s "$FORK/release-signing.pub" ]; then
     signed="$(release_check)" || { progress failed "Release v$WANT failed its signature check. Not updating."; exit 1; }
   fi
-  "${CURL[@]}" -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" || return 1
-  if [ -n "$signed" ] && [ "$signed" != unsigned ] && [ "$(sha256 "$TMP/SHA256SUMS")" != "$signed" ]; then
-    progress failed "The checksums of v$WANT don't match its signature. Not updating."; exit 1
+  # A release whose checksums are vouched for (signed, or on the list of known releases) never falls back to a
+  # source build: any download or checksum failure stops the update.
+  local vouched=false; [ -n "$signed" ] && [ "$signed" != unsigned ] && vouched=true
+  "${CURL[@]}" -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" || { $vouched && stop "Could not download the checksums of v$WANT."; return 1; }
+  if $vouched && [ "$(sha256 "$TMP/SHA256SUMS")" != "$signed" ]; then
+    stop "The checksums of v$WANT don't match its signature."
   fi
   asset="$name.$ext"
   if ! grep -q " \*\{0,1\}$asset\$" "$TMP/SHA256SUMS"; then asset="$name"; unpack=""; fi # older releases: plain binary
-  fetch "$base/$asset" "$TMP/$asset" || return 1
+  fetch "$base/$asset" "$TMP/$asset" || { $vouched && stop "Could not download $asset."; return 1; }
   progress verify "Checking the download"
   expected="$(awk -v a="$asset" '$2 == a || $2 == "*"a {print $1}' "$TMP/SHA256SUMS")"
   if [ -z "$expected" ] || [ "$(sha256 "$TMP/$asset")" != "$expected" ]; then
+    $vouched && stop "$asset doesn't match the signed checksums."
     echo "✗ checksum mismatch for $asset; not installing it" >&2; return 1
   fi
   if [ -n "$unpack" ]; then tar "$unpack" "$TMP/$asset" -C "$TMP" && mv "$TMP/komainu" "$TMP/$name"; fi
   chmod 755 "$TMP/$name"
   # Apple Silicon refuses unsigned binaries; an ad-hoc signature is enough for a binary you downloaded yourself.
   if [ "$OS" = darwin ] && command -v codesign >/dev/null; then codesign --force --sign - "$TMP/$name" >/dev/null 2>&1 || true; fi
-  "$TMP/$name" --version 2>/dev/null | grep -q "$WANT" || { echo "✗ downloaded binary did not report $WANT" >&2; return 1; }
+  "$TMP/$name" --version 2>/dev/null | grep -q "$WANT" || { $vouched && stop "The downloaded binary didn't report $WANT."; echo "✗ downloaded binary did not report $WANT" >&2; return 1; }
   mkdir -p "$FORK/dist" && mv "$TMP/$name" "$FORK/dist/komainu"
 }
 

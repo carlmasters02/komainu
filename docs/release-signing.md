@@ -60,19 +60,21 @@ takes a release signed with a key users already trust.
 
 ### Rules the updater applies once a key is present
 
-- **No stepping back on GitHub's say-so.** When no version is named, the updater takes GitHub's latest release and
-  refuses it if it is older than the installed code. A named version may be older: that is a rollback you asked for.
+- **No stepping back on GitHub's say-so.** GitHub's latest release is refused if it is older than the installed code.
+  A version you name counts as your own choice (a possible rollback) only when it isn't GitHub's latest, because
+  `/update` names the latest version too. If GitHub's latest can't be checked, it doesn't count as your choice.
 - **Signatures bind version, commit and checksums.** A signature for another version (an old signature replayed) or
   for another commit than the tag's is refused, and `SHA256SUMS` must have the signed hash.
 - **Checked before anything moves or runs.** The key and checker of the installed code check the release before the
-  checkout moves. A rejected tag is deleted again, so a corrected release can still be fetched.
+  checkout moves, run from Komainu's own folder so Bun settings in the folder you started from can't interfere. A
+  rejected tag is deleted again, so a corrected release can still be fetched.
 - **Revoked keys stay revoked.** A `revoked <KEY ID>` line in `fork/release-signing.pub` refuses that key. The updater
   also remembers revoked keys in `~/.local/state/komainu/release-keys-revoked`, so rolling back to an older release
   whose key file still trusts the key doesn't bring it back.
 - **Missing, empty or broken files.** A missing or empty signature or manifest counts as unsigned. A malformed one, a
   broken key file, a broken `release-signing.conf` or a damaged revocation list fails the update.
-- **No fallback around a failure.** A failed signature or checksum check stops the update. It never falls back to a
-  source build or an older copy.
+- **No fallback around a failure.** For a release whose checksums are vouched for, any failure to download or check
+  them, the binary, or its version stops the update. It never falls back to a source build or an older copy.
 
 ## Modes
 
@@ -84,9 +86,11 @@ takes a release signed with a key users already trust.
 
 A signature that is present but wrong (unknown or revoked key, altered file, another version or commit) fails in
 every mode. In required mode every release must be signed, whatever version number it claims. The one exception is a
-rollback you name yourself, to a release older than both the installed code and `required_from`: it installs with a
-warning. (`/update` names versions too, but it only offers newer releases, so it never gets that exception.) Updaters
-from before this change ignore the new files, so signed releases install everywhere.
+rollback you name yourself, to a release older than both the installed code and `required_from`, that is on
+`fork/release-sums.txt`, the list of releases published before signing. Its `SHA256SUMS` is then held to the listed
+hash, so a tag made later or a release with replaced files can't pass. It installs with a warning. Regenerate the
+list when turning on required mode, if releases were published since. Updaters from before this change ignore the
+new files, so signed releases install everywhere.
 
 ## Owner steps (not done; each needs the owner)
 
@@ -112,6 +116,8 @@ In required mode, a release can't be installed until it is signed: sign it soon 
 
 ## Not covered
 
+- The updater hands its results to the script it pulls through the environment. Someone who can set your
+  environment can already run code as you, so this isn't treated as a boundary.
 - The first install, and the update that first adds a key, trust whatever `fork/release-signing.pub` they get (trust
   on first use). Publish the key IDs in the README and release notes so users can compare them.
 - A signature means the owner approved the release, not that the code is free of bugs.

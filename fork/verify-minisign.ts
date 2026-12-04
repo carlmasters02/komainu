@@ -108,6 +108,19 @@ export function compareVersions(a: string, b: string) {
   return 0
 }
 
+// fork/release-sums.txt: `<release> <sha256 of its SHA256SUMS>` per line, for releases published before signing.
+export function parseKnownReleases(text: string | undefined) {
+  const known = new Map<string, string>()
+  for (const raw of (text ?? "").split("\n")) {
+    const line = raw.trim()
+    if (!line || line.startsWith("#")) continue
+    const m = /^(\S+) ([0-9a-f]{64})$/.exec(line) ?? fail(`release-sums.txt: malformed line ${JSON.stringify(line)}`)
+    if (!RELEASE_NAME.test(m[1]) || known.has(m[1])) fail(`release-sums.txt: bad or repeated release ${m[1]}`)
+    known.set(m[1], m[2])
+  }
+  return known
+}
+
 // fork/release-signing.conf: `required_from=<release>` makes signatures mandatory from that release on.
 // Without it, a missing signature only warns (a bad one always fails). Unknown settings fail closed.
 export function parsePolicy(text: string | undefined) {
@@ -129,6 +142,7 @@ export type ReleaseCheck = {
   installed?: string // the release the installed code belongs to, if known
   explicit: boolean // the version was given on the command line, rather than taken from GitHub's latest release
   revoked?: string[] // key ids revoked earlier, remembered outside the checkout (see `release` below)
+  known?: string // fork/release-sums.txt: releases from before signing, with the SHA256 of their SHA256SUMS
   commit?: string
   manifest?: Buffer
   signature?: string
@@ -144,16 +158,19 @@ export function checkRelease(c: ReleaseCheck, warn: (msg: string) => void = () =
   if (older && !c.explicit)
     fail(`GitHub's latest release, v${c.version}, is older than the installed v${c.installed}; not stepping back (name the version to install it anyway)`)
   if (!c.manifest?.length || !c.signature?.length) {
+    if (!requiredFrom) {
+      warn(`release v${c.version} is not signed yet; continuing (signatures are not required yet)`)
+      return "unsigned"
+    }
     // Once signatures are required, the only unsigned release allowed is a rollback you ask for by name to a release
-    // from before that point. Newer releases always need a signature, whatever version number they claim.
-    if (requiredFrom && !(c.explicit && older && compareVersions(c.version, requiredFrom) < 0))
+    // from before that point, and only one on the list of known releases: its checksums are then held to the listed
+    // hash, so an old-looking tag made later, or replaced files, can't pass. Newer releases always need a signature.
+    const listed = parseKnownReleases(c.known).get(c.version)
+    if (!(c.explicit && older && compareVersions(c.version, requiredFrom) < 0))
       fail(`release v${c.version} is not signed, and signatures are required from v${requiredFrom} on`)
-    warn(
-      requiredFrom
-        ? `v${c.version} is an older release from before signing and is not signed; installing it only because you asked for it`
-        : `release v${c.version} is not signed yet; continuing (signatures are not required yet)`,
-    )
-    return "unsigned"
+    if (!listed) fail(`v${c.version} is not signed and isn't on the list of known releases from before signing`)
+    warn(`v${c.version} is an older release from before signing; installing it because you asked for it, checked against the list of known releases`)
+    return listed
   }
   verifySignature(keys, c.manifest, c.signature, revoked)
   const m = parseManifest(c.manifest.toString("utf8"))
@@ -186,6 +203,7 @@ if (import.meta.main) {
         installed: opt.installed || undefined,
         explicit: opt.explicit === "yes",
         revoked,
+        known: read(opt.known)?.toString("utf8"),
         commit: opt.commit,
         manifest: read(opt.manifest),
         signature: read(opt.signature)?.toString("utf8"),

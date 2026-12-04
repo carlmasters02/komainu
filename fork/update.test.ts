@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 import { join } from "node:path"
@@ -45,7 +45,8 @@ beforeEach(() => {
   origin = join(dir, "origin.git")
   user = join(dir, "user")
   mark = join(dir, "ran")
-  extraEnv = { KOMAINU_RELEASE_BASE: `file://${join(dir, "releases")}` }
+  // Hermetic: GitHub's "latest" comes from a local folder too (missing unless a test calls latest()).
+  extraEnv = { KOMAINU_RELEASE_BASE: `file://${join(dir, "releases")}`, KOMAINU_RELEASE_API: `file://${join(dir, "api")}` }
   const seed = join(dir, "seed")
   mkdirSync(join(seed, "fork"), { recursive: true })
   mkdirSync(join(dir, "home"))
@@ -212,11 +213,28 @@ describe("signed releases", () => {
     refused(update(TAG), "signatures are required from v10.0.0-komainu")
   })
 
-  test("required: an unsigned rollback asked for by name to a release from before signing installs, with a warning", () => {
+  test("required: an unsigned rollback you name installs only if it's a known release, held to its listed checksums", () => {
     trust("required_from=10.0.0-komainu\n", "v10.0.0")
+    latest("10.0.0-komainu") // what you named isn't GitHub's latest, so it is your own choice
+    refused(update(TAG), "isn't on the list of known releases from before signing")
+    writeFileSync(join(user, "fork", "release-sums.txt"), `# known\n${TAG} ${SUMS}\n`)
     const p = update(TAG)
     expect(p.exitCode).toBe(0)
-    expect(p.stderr.toString()).toContain("older release from before signing")
+    expect(p.stderr.toString()).toContain("checked against the list of known releases")
+    expect(readFileSync(`${mark}.signed`, "utf8").trim()).toBe(SUMS)
+  })
+
+  test("a named version that is GitHub's latest counts as latest (what /update passes): no stepping back", () => {
+    trust(undefined, "v10.0.0")
+    publish(signed())
+    latest(TAG)
+    refused(update(TAG), "older than the installed v10.0.0-komainu; not stepping back")
+  })
+
+  test("if GitHub's latest can't be checked, a named older version doesn't count as your choice", () => {
+    trust(undefined, "v10.0.0")
+    publish(signed())
+    refused(update(TAG), "not stepping back")
   })
 
   test("the latest release on GitHub is used and checked when no version is named", () => {
@@ -264,6 +282,14 @@ describe("signed releases", () => {
     expect(p.exitCode).toBe(1)
     expect(p.stdout.toString()).toContain(`The checksums of v${TAG} don't match its signature`)
   })
+  test("without git: a vouched release never falls back to a source build when its files are missing", () => {
+    const script = plain(true)
+    rmSync(join(dir, "releases", `v${TAG}`, "SHA256SUMS"))
+    const p = run(script, TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain(`Could not download the checksums of v${TAG}. Not updating.`)
+  })
+
   test("without git: ignores a signature result inherited from the environment", () => {
     extraEnv = { ...extraEnv, KOMAINU_RELEASE_SIGNED: "unsigned" }
     const p = run(plain(true), TAG)
