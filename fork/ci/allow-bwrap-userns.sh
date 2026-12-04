@@ -20,3 +20,11 @@ PROFILE
 sudo apparmor_parser -r /etc/apparmor.d/komainu-ci-bwrap
 echo "✓ user namespaces allowed for /usr/bin/bwrap only; the restriction stays on for everything else:" \
   "kernel.apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
+# TEMP DIAGNOSTICS
+echo "--- profiles mentioning bwrap/userns:"; grep -l -E "bwrap|userns" /etc/apparmor.d/* 2>/dev/null || true
+sudo aa-status 2>/dev/null | grep -i -E "bwrap|unprivileged_userns|profiles are loaded" || true
+echo "--- bwrap tests:"; bwrap --version
+bwrap --unshare-user --dev-bind / / cat /proc/self/attr/current 2>&1 || true
+bwrap --unshare-all --dev-bind / / cat /proc/self/attr/current 2>&1 || true
+bwrap --unshare-net --dev-bind / / true 2>&1 && echo "unshare-net OK" || true
+sudo dmesg 2>/dev/null | grep -i apparmor | tail -5 || true
