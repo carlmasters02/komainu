@@ -11,6 +11,9 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap socat ripgrep
+      # Let bwrap (and only bwrap) create the user namespaces the sandbox needs on Ubuntu 24.04.
+      - name: allow user namespaces for bwrap only
+        run: fork/ci/allow-bwrap-userns.sh
       # The sandbox runtime exactly as fork/sandbox-runtime/bun.lock pins it (the version fork/install.sh installs).
       - name: sandbox runtime (pinned)
         run: |
@@ -18,8 +21,14 @@ jobs:
           echo "$RUNNER_TEMP/srt/node" >> "$GITHUB_PATH"
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      # KOMAINU_REQUIRE_SANDBOX: a sandbox that can't start fails the real-sandbox tests instead of skipping them.
       - run: bun test
+        env:
+          KOMAINU_REQUIRE_SANDBOX: "1"
       - run: bun run bench/injection/run.ts --ci
-      # Beginners without Node.js get srt run on Bun (fork/install.sh); make sure the real sandbox tests pass that way too.
-      - name: sandbox tests with srt on Bun
-        run: PATH="$RUNNER_TEMP/srt/bun:$PATH" bun test sandbox
+      # Every real-sandbox test must run and pass; a skipped one fails CI. Once with srt on Node, and once on Bun,
+      # which is how beginners without Node.js get srt (fork/install.sh).
+      - name: real-sandbox tests (srt on Node)
+        run: bun fork/ci/require-sandbox-tests.ts
+      - name: real-sandbox tests (srt on Bun)
+        run: PATH="$RUNNER_TEMP/srt/bun:$PATH" bun fork/ci/require-sandbox-tests.ts
