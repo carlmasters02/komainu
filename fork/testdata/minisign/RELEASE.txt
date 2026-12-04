@@ -1,0 +1,4 @@
+komainu-release v1
+version 9.9.9-komainu.1
+commit 0123456789abcdef0123456789abcdef01234567
+sha256sums 1f0feae79bf694b8ae092b8dd8d85ba2406f8b88d827e549805eec913f89eb24
