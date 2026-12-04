@@ -109,6 +109,20 @@ describe("workflow structure", () => {
     expect(find("build", "genuine")).toMatch(/^commit=\$\(fork\/verify-upstream-tag\.sh "\$TAG"\)$/m)
   })
 
+  test("CI must run every real-sandbox test, and allows user namespaces for bwrap alone", () => {
+    const st = steps(ci.wf)
+    const runs = st.map((s) => s.run ?? "").join("\n")
+    expect(st.find((s) => s.run === "bun test")?.env?.KOMAINU_REQUIRE_SANDBOX).toBe("1")
+    expect(runs.match(/bun fork\/ci\/require-sandbox-tests\.ts/g)?.length).toBe(2)
+    expect(runs).toContain("fork/ci/allow-bwrap-userns.sh")
+    // Never the system-wide switch: only bwrap gets user namespaces, and only the bwrap profile is swapped out.
+    const script = readFileSync(join(import.meta.dir, "..", "ci", "allow-bwrap-userns.sh"), "utf8")
+    for (const t of [runs, script])
+      expect(t).not.toMatch(/sysctl (-w|--system|-p)|\/etc\/sysctl|apparmor_restrict_unprivileged_userns=0|aa-disable|aa-complain|aa-teardown/)
+    expect(script.match(/apparmor_parser -R \S+/g)).toEqual(["apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"])
+    expect(script).toContain("profile komainu-ci-bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}")
+  })
+
   test("CI and the sync install the sandbox runtime from the pinned lockfile, never from npm", () => {
     for (const { text } of all) {
       expect(text).toContain("fork/sandbox-runtime/setup-ci.sh")
