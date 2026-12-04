@@ -12,6 +12,8 @@ set -euo pipefail
 
 FORK="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$FORK")"
+# Run from Komainu's own folder, not the project /update was started in (Bun reads settings from its starting folder).
+cd "$REPO"
 OWNER_REPO="carlmasters02/komainu"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/komainu"
 PROGRESS="$STATE/update-progress.json"
@@ -20,7 +22,7 @@ WANT=""
 for arg in "$@"; do
   case "$arg" in
     --source) FROM_SOURCE=true ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,10p' "$FORK/update.sh"; exit 0 ;;
     *) WANT="${arg#v}" ;;
   esac
 done
