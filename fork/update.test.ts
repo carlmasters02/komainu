@@ -217,7 +217,10 @@ describe("signed releases", () => {
     trust("required_from=10.0.0-komainu\n", "v10.0.0")
     latest("10.0.0-komainu") // what you named isn't GitHub's latest, so it is your own choice
     refused(update(TAG), "isn't on the list of known releases from before signing")
-    writeFileSync(join(user, "fork", "release-sums.txt"), `# known\n${TAG} ${SUMS}\n`)
+    // A moved tag: listed release, right checksums, but the tag names another commit.
+    writeFileSync(join(user, "fork", "release-sums.txt"), `# known\n${TAG} ${c.main} ${SUMS}\n`)
+    refused(update(TAG), "not the known release commit")
+    writeFileSync(join(user, "fork", "release-sums.txt"), `# known\n${TAG} ${c.release} ${SUMS}\n`)
     const p = update(TAG)
     expect(p.exitCode).toBe(0)
     expect(p.stderr.toString()).toContain("checked against the list of known releases")
@@ -228,7 +231,7 @@ describe("signed releases", () => {
     trust(undefined, "v10.0.0")
     publish(signed())
     latest(TAG)
-    refused(update(TAG), "older than the installed v10.0.0-komainu; not stepping back")
+    refused(update(TAG), "older than the installed v10.0.0-komainu, and isn't a rollback you asked for")
   })
 
   test("if GitHub's latest can't be checked, a named older version doesn't count as your choice", () => {
@@ -251,7 +254,7 @@ describe("signed releases", () => {
     trust(undefined, "v10.0.0")
     publish(signed())
     latest(TAG)
-    refused(update(), "older than the installed v10.0.0-komainu; not stepping back")
+    refused(update(), "older than the installed v10.0.0-komainu, and isn't a rollback you asked for")
   })
 
   test("a revoked key stays refused after an older key file trusts it again", () => {
@@ -288,6 +291,29 @@ describe("signed releases", () => {
     const p = run(script, TAG)
     expect(p.exitCode).toBe(1)
     expect(p.stdout.toString()).toContain(`Could not download the checksums of v${TAG}. Not updating.`)
+  })
+
+  test("without git: a vouched release stops when the binary doesn't match the signed checksums", () => {
+    const script = plain(true)
+    const at = join(dir, "releases", `v${TAG}`)
+    const sums = `${"0".repeat(64)}  komainu-linux-x64.tar.xz\n${"0".repeat(64)}  komainu-linux-x64.tar.gz\n${"0".repeat(64)}  komainu-darwin-arm64.tar.xz\n${"0".repeat(64)}  komainu-darwin-arm64.tar.gz\n`
+    const m = manifest(TAG, c.release, createHash("sha256").update(sums).digest("hex"))
+    publish({ "RELEASE.txt": m, "RELEASE.txt.minisig": key.sign(m), SHA256SUMS: sums })
+    for (const f of ["komainu-linux-x64.tar.xz", "komainu-linux-x64.tar.gz", "komainu-darwin-arm64.tar.xz", "komainu-darwin-arm64.tar.gz"])
+      writeFileSync(join(at, f), "not the signed binary")
+    const p = run(script, TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toContain("doesn't match the signed checksums. Not updating.")
+  })
+
+  test("without git: a vouched release stops when its binary can't be downloaded", () => {
+    const script = plain(true)
+    const sums = `${"0".repeat(64)}  komainu-linux-x64.tar.xz\n${"0".repeat(64)}  komainu-linux-x64.tar.gz\n${"0".repeat(64)}  komainu-darwin-arm64.tar.xz\n${"0".repeat(64)}  komainu-darwin-arm64.tar.gz\n`
+    const m = manifest(TAG, c.release, createHash("sha256").update(sums).digest("hex"))
+    publish({ "RELEASE.txt": m, "RELEASE.txt.minisig": key.sign(m), SHA256SUMS: sums })
+    const p = run(script, TAG)
+    expect(p.exitCode).toBe(1)
+    expect(p.stdout.toString()).toMatch(/Could not download komainu-[a-z0-9-]+\.tar\.(xz|gz)\. Not updating\./)
   })
 
   test("without git: ignores a signature result inherited from the environment", () => {

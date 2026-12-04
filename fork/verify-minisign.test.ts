@@ -149,22 +149,24 @@ describe("checkRelease", () => {
     const rollback = { ...base, conf: required, explicit: true, version: "2.4.2-komainu", ...unsigned }
     // An old-looking version alone isn't enough: a tag made later, or a release with replaced files, isn't listed.
     expect(() => checkRelease(rollback)).toThrow("isn't on the list of known releases")
-    expect(() => checkRelease({ ...rollback, known: `2.4.1-komainu ${SUMS}\n` })).toThrow("isn't on the list")
-    expect(checkRelease({ ...rollback, known: `# list\n2.4.2-komainu ${SUMS}\n` }, (w) => warned.push(w))).toBe(SUMS)
+    expect(() => checkRelease({ ...rollback, known: `2.4.1-komainu ${COMMIT} ${SUMS}\n` })).toThrow("isn't on the list")
+    expect(checkRelease({ ...rollback, known: `# list\n2.4.2-komainu ${COMMIT} ${SUMS}\n` }, (w) => warned.push(w))).toBe(SUMS)
     expect(warned[0]).toContain("checked against the list of known releases")
+    // The tag must still name the known release's commit: a moved tag doesn't pass, even with the right checksums.
+    expect(() => checkRelease({ ...rollback, commit: "e".repeat(40), known: `2.4.2-komainu ${COMMIT} ${SUMS}\n` })).toThrow("not the known release commit")
     // A rollback to a release from after signing started still needs its signature.
-    expect(() => checkRelease({ ...rollback, installed: "2.6.0-komainu", version: "2.5.1-komainu", known: `2.5.1-komainu ${SUMS}\n` })).toThrow("not signed")
+    expect(() => checkRelease({ ...rollback, installed: "2.6.0-komainu", version: "2.5.1-komainu", known: `2.5.1-komainu ${COMMIT} ${SUMS}\n` })).toThrow("not signed")
     // Not named by you (GitHub's latest): no exception, listed or not.
-    expect(() => checkRelease({ ...rollback, explicit: false, known: `2.4.2-komainu ${SUMS}\n` })).toThrow("not stepping back")
+    expect(() => checkRelease({ ...rollback, explicit: false, known: `2.4.2-komainu ${COMMIT} ${SUMS}\n` })).toThrow("not stepping back")
   })
   test("the known-releases list is strict", () => {
-    for (const bad of ["2.4.2-komainu abc\n", `main ${SUMS}\n`, `2.4.2-komainu ${SUMS}\n2.4.2-komainu ${SUMS}\n`])
+    for (const bad of ["2.4.2-komainu abc\n", `2.4.2-komainu ${SUMS}\n`, `main ${COMMIT} ${SUMS}\n`, `2.4.2-komainu ${COMMIT} ${SUMS}\n2.4.2-komainu ${COMMIT} ${SUMS}\n`])
       expect(() => parseKnownReleases(bad)).toThrow("release-sums.txt")
     expect(parseKnownReleases(readFileSync(join(import.meta.dir, "release-sums.txt"), "utf8")).size).toBeGreaterThan(10)
   })
   test("never steps back to an older release that GitHub calls latest", () => {
     const old = { ...base, installed: "2.6.0-komainu" }
-    expect(() => checkRelease(old)).toThrow("older than the installed v2.6.0-komainu; not stepping back")
+    expect(() => checkRelease(old)).toThrow("older than the installed v2.6.0-komainu, and isn't a rollback you asked for")
     expect(checkRelease({ ...old, explicit: true })).toBe(SUMS)
     expect(checkRelease({ ...base, installed: "2.5.0-komainu" })).toBe(SUMS) // reinstalling the same release is fine
     expect(checkRelease({ ...old, installed: undefined })).toBe(SUMS) // unknown installed version: no comparison

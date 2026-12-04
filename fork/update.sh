@@ -182,7 +182,7 @@ download() {
   local vouched=false; [ -n "$signed" ] && [ "$signed" != unsigned ] && vouched=true
   "${CURL[@]}" -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" || { $vouched && stop "Could not download the checksums of v$WANT."; return 1; }
   if $vouched && [ "$(sha256 "$TMP/SHA256SUMS")" != "$signed" ]; then
-    stop "The checksums of v$WANT don't match its signature."
+    stop "The checksums of v$WANT don't match its signature (or the list of known releases)."
   fi
   asset="$name.$ext"
   if ! grep -q " \*\{0,1\}$asset\$" "$TMP/SHA256SUMS"; then asset="$name"; unpack=""; fi # older releases: plain binary

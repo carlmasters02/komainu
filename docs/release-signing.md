@@ -87,8 +87,9 @@ takes a release signed with a key users already trust.
 A signature that is present but wrong (unknown or revoked key, altered file, another version or commit) fails in
 every mode. In required mode every release must be signed, whatever version number it claims. The one exception is a
 rollback you name yourself, to a release older than both the installed code and `required_from`, that is on
-`fork/release-sums.txt`, the list of releases published before signing. Its `SHA256SUMS` is then held to the listed
-hash, so a tag made later or a release with replaced files can't pass. It installs with a warning. Regenerate the
+`fork/release-sums.txt`, the list of releases published before signing. Its tag must still name the listed commit,
+and its `SHA256SUMS` is held to the listed hash, so a moved tag, a tag made later or a release with replaced files
+can't pass. It installs with a warning. Regenerate the
 list when turning on required mode, if releases were published since. Updaters from before this change ignore the
 new files, so signed releases install everywhere.
 

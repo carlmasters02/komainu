@@ -108,15 +108,16 @@ export function compareVersions(a: string, b: string) {
   return 0
 }
 
-// fork/release-sums.txt: `<release> <sha256 of its SHA256SUMS>` per line, for releases published before signing.
+// fork/release-sums.txt: `<release> <tag commit> <sha256 of its SHA256SUMS>` per line, for releases published
+// before signing.
 export function parseKnownReleases(text: string | undefined) {
-  const known = new Map<string, string>()
+  const known = new Map<string, { commit: string; sums: string }>()
   for (const raw of (text ?? "").split("\n")) {
     const line = raw.trim()
     if (!line || line.startsWith("#")) continue
-    const m = /^(\S+) ([0-9a-f]{64})$/.exec(line) ?? fail(`release-sums.txt: malformed line ${JSON.stringify(line)}`)
+    const m = /^(\S+) ([0-9a-f]{40}) ([0-9a-f]{64})$/.exec(line) ?? fail(`release-sums.txt: malformed line ${JSON.stringify(line)}`)
     if (!RELEASE_NAME.test(m[1]) || known.has(m[1])) fail(`release-sums.txt: bad or repeated release ${m[1]}`)
-    known.set(m[1], m[2])
+    known.set(m[1], { commit: m[2], sums: m[3] })
   }
   return known
 }
@@ -156,7 +157,7 @@ export function checkRelease(c: ReleaseCheck, warn: (msg: string) => void = () =
   const older = !!c.installed && compareVersions(c.version, c.installed) < 0
   // GitHub's "latest" is whatever whoever controls the repository says it is, so it never moves you backwards.
   if (older && !c.explicit)
-    fail(`GitHub's latest release, v${c.version}, is older than the installed v${c.installed}; not stepping back (name the version to install it anyway)`)
+    fail(`v${c.version} is older than the installed v${c.installed}, and isn't a rollback you asked for (it is GitHub's latest, or GitHub's latest couldn't be checked); not stepping back`)
   if (!c.manifest?.length || !c.signature?.length) {
     if (!requiredFrom) {
       warn(`release v${c.version} is not signed yet; continuing (signatures are not required yet)`)
@@ -169,8 +170,11 @@ export function checkRelease(c: ReleaseCheck, warn: (msg: string) => void = () =
     if (!(c.explicit && older && compareVersions(c.version, requiredFrom) < 0))
       fail(`release v${c.version} is not signed, and signatures are required from v${requiredFrom} on`)
     if (!listed) fail(`v${c.version} is not signed and isn't on the list of known releases from before signing`)
+    // The tag must still name the release's own commit: a moved tag would otherwise bring in code nobody signed.
+    if (c.commit && c.commit !== listed.commit)
+      fail(`the tag v${c.version} names commit ${c.commit}, not the known release commit ${listed.commit}`)
     warn(`v${c.version} is an older release from before signing; installing it because you asked for it, checked against the list of known releases`)
-    return listed
+    return listed.sums
   }
   verifySignature(keys, c.manifest, c.signature, revoked)
   const m = parseManifest(c.manifest.toString("utf8"))
