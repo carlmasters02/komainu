@@ -28,6 +28,13 @@ done
 # What the installed code is, and whether you named the version. The first run works these out and hands them to the
 # script it pulls (which carries the new release's files); anything inherited from elsewhere is dropped.
 checkout_version() {
+  # An install without .git updates only the binary, so its files on disk stay at the version first installed: ask the
+  # installed binary instead, and fall back to the files if it can't say.
+  if [ ! -d "$REPO/.git" ]; then
+    local v
+    v="$("${KOMAINU_BIN_DIR:-$HOME/.local/bin}/komainu" --version 2>/dev/null | sed -n 's/^komainu v\([0-9][0-9.]*-komainu\(\.[0-9][0-9]*\)\{0,1\}\)$/\1/p' | head -1 || true)"
+    if [ -n "$v" ]; then printf '%s' "$v"; return 0; fi
+  fi
   [ -s "$FORK/UPSTREAM" ] || return 0
   printf '%s-komainu%s' "$(sed 's/^v//' "$FORK/UPSTREAM")" "$([ -s "$FORK/REVISION" ] && printf '.%s' "$(cat "$FORK/REVISION")")"
 }

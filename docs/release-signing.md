@@ -60,7 +60,8 @@ takes a release signed with a key users already trust.
 
 ### Rules the updater applies once a key is present
 
-- **No stepping back on GitHub's say-so.** GitHub's latest release is refused if it is older than the installed code.
+- **No stepping back on GitHub's say-so.** GitHub's latest release is refused if it is older than the installed code
+  (for an install without `.git`, the version the installed binary reports).
   A version you name counts as your own choice (a possible rollback) only when it isn't GitHub's latest, because
   `/update` names the latest version too. If GitHub's latest can't be checked, it doesn't count as your choice.
 - **Signatures bind version, commit and checksums.** A signature for another version (an old signature replayed) or

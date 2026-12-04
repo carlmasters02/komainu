@@ -316,6 +316,21 @@ describe("signed releases", () => {
     expect(p.stdout.toString()).toMatch(/Could not download komainu-[a-z0-9-]+\.tar\.(xz|gz)\. Not updating\./)
   })
 
+  test("without git: the installed version comes from the installed binary, so latest can't step it back", () => {
+    const script = plain(true)
+    writeFileSync(join(dir, "plain", "fork", "UPSTREAM"), "v9.9.8\n") // the files on disk lag behind the binary
+    const bin = join(dir, "home", "bin")
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, "komainu"), "#!/bin/sh\necho 'komainu v10.0.0-komainu'\n")
+    chmodSync(join(bin, "komainu"), 0o755)
+    publish(signed())
+    latest(TAG)
+    extraEnv = { ...extraEnv, KOMAINU_BIN_DIR: bin }
+    const p = run(script)
+    expect(p.exitCode).toBe(1)
+    expect(p.stderr.toString()).toContain("older than the installed v10.0.0-komainu")
+  })
+
   test("without git: ignores a signature result inherited from the environment", () => {
     extraEnv = { ...extraEnv, KOMAINU_RELEASE_SIGNED: "unsigned" }
     const p = run(plain(true), TAG)
