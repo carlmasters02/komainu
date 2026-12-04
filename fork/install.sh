@@ -8,6 +8,9 @@ export PATH="${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"   # finds Bun even before the
 command -v bun >/dev/null || { echo "✗ Bun isn't installed. Install it with: curl -fsSL https://bun.sh/install | bash   then run this again." >&2; exit 1; }
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# Run everything from Komainu's own folder: Bun reads settings (bunfig.toml, .env) from the folder it starts in, and
+# this script also runs from komainu-update, which /update starts in whatever project is open.
+cd "$REPO"
 BIN="${KOMAINU_BIN_DIR:-$HOME/.local/bin}"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/komainu"
 
