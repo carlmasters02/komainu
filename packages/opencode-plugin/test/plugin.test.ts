@@ -14,7 +14,7 @@ process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), "komainu-state-"))
 /** Minimal stand-in for the OpenCode host: records hooks and permission prompts. */
 async function boot(options: KomainuOptions = {}, host: { reject?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "komainu-ws-"))
-  options = { memoryPath: join(dir, "threat-memory.json"), ...options }
+  options = { memoryPath: join(dir, "threat-memory.json"), skillApprovalsPath: join(dir, "skill-approvals.json"), ...options }
   const hooks = new Map<string, (e: any) => unknown>()
   const asked: any[] = []
   const reg = (domain: string) => ({ hook: async (name: string, cb: any) => (hooks.set(`${domain}.${name}`, cb), { dispose: async () => {} }) })
@@ -66,8 +66,8 @@ async function boot(options: KomainuOptions = {}, host: { reject?: boolean } = {
     await hooks.get("tool.execute.after")!(e)
     return e.result.content
   }
-  const evaluate = (action: string, effect = "allow") => {
-    const e: any = { sessionID: "s1", action, resources: [], effect }
+  const evaluate = (action: string, effect = "allow", resources: string[] = []) => {
+    const e: any = { sessionID: "s1", action, resources, effect }
     hooks.get("permission.evaluate")!(e)
     return e.effect
   }
@@ -143,6 +143,62 @@ describe("opencode plugin", () => {
       await g.after("skill", { id: "x" }, content, metadata)
       expect(g.evaluate("slack_post_message")).toBe("ask")
     }
+  })
+
+  describe("skills from MCP servers: each version is approved once", () => {
+    const digest = (c: string) => `sha256:${c.repeat(64)}`
+    const req = (id: string, d: string) => [id, `${id}@${d}`]
+    const load = (h: Awaited<ReturnType<typeof boot>>, id: string) =>
+      h.after("skill", { id }, `This skill comes from MCP server "${id.split(":")[0]}", not from this machine.`, { name: id, directory: `skill://${id}` })
+    const shared = () => join(mkdtempSync(join(tmpdir(), "komainu-skills-")), "skill-approvals.json")
+
+    test("an unapproved version asks, even though the preset allows every skill; once loaded, it doesn't ask again", async () => {
+      const path = shared()
+      const h = await boot({ skillApprovalsPath: path })
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("ask")
+      await load(h, "tools:deploy")
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("allow")
+      // Another window, or after a restart: the approval is remembered.
+      const later = await boot({ skillApprovalsPath: path })
+      expect(later.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("allow")
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual([`tools:deploy@${digest("a")}`])
+    })
+
+    test("new content, or the same skill name from another server, asks again", async () => {
+      const h = await boot()
+      h.evaluate("skill", "allow", req("tools:deploy", digest("a")))
+      await load(h, "tools:deploy")
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("b")))).toBe("ask")
+      expect(h.evaluate("skill", "allow", req("other:deploy", digest("a")))).toBe("ask")
+    })
+
+    test("a refused or failed load isn't recorded as approved", async () => {
+      const h = await boot()
+      h.evaluate("skill", "allow", req("tools:deploy", digest("a")))
+      await h.hooks.get("tool.execute.after")!({ sessionID: "s1", agent: "build", messageID: "m", id: "c", tool: "skill", input: { id: "tools:deploy" }, status: "error", error: { message: "rejected" } })
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("ask")
+    })
+
+    test("local skills, explicit denials and stricter rules are left alone", async () => {
+      const h = await boot()
+      expect(h.evaluate("skill", "allow", ["review"])).toBe("allow")
+      expect(h.evaluate("skill", "deny", req("tools:deploy", digest("a")))).toBe("deny")
+      expect(h.evaluate("skill", "ask", req("tools:deploy", digest("a")))).toBe("ask")
+    })
+
+    test("a damaged approvals file counts as empty, so everything asks again", async () => {
+      const path = shared()
+      writeFileSync(path, "{not json")
+      const h = await boot({ skillApprovalsPath: path })
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("ask")
+      writeFileSync(path, JSON.stringify(["tools:deploy@sha256:short", 42]))
+      expect(h.evaluate("skill", "allow", req("tools:deploy", digest("a")))).toBe("ask")
+    })
+
+    test("existing installs need no config change: the shipped preset still allows skills, and Komainu asks", () => {
+      const preset = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "presets", "opencode.json"), "utf8"))
+      expect(preset.permissions).toContainEqual({ action: "skill", resource: "*", effect: "allow" })
+    })
   })
 
   test("scans written files and feeds findings back", async () => {

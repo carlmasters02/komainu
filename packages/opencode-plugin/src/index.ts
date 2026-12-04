@@ -18,6 +18,8 @@ import {
   wrapCommand, writeSrtSettings, assessPrompt, cachedSettings, decideEffort, writeSettings, ThreatMemory, sourceKey, sourceScope, hostOf, commandHosts, rememberableHosts, isMultiTenantHost,
   describeIncident, cachedNeo4jCredentials, scanImage, sniffType, describeOcrStatus, type ImageVerdict, type AuditEvent, type Decision, type Finding, type Incident, type Mode, type PolicyConfig,
   isRemoteSkill,
+  remoteSkillVersion,
+  SkillApprovals,
 } from "@komainu/core"
 import { existsSync, readFileSync } from "node:fs"
 import { createHash, randomUUID } from "node:crypto"
@@ -45,6 +47,8 @@ export interface KomainuOptions {
   readonly effort?: "suggest" | "auto" | "off"
   /** Threat memory file (default ~/.local/state/komainu/threat-memory.json). Turn off with /komainu → Threat memory. */
   readonly memoryPath?: string
+  /** Approved versions of skills from MCP servers (default ~/.local/state/komainu/skill-approvals.json). */
+  readonly skillApprovalsPath?: string
   /**
    * Image guard for images you attach (Ctrl+V / drag-and-drop). ask (default): if an image looks poisoned, show what
    * the model would read and ask before sending. block: never send flagged images. off. Switch with /komainu → Image guard.
@@ -132,6 +136,9 @@ export function createKomainu(options: KomainuOptions = {}) {
       const srt = sandboxMode === "off" ? undefined : srtBinary()
       const srtSettings = srt ? writeSrtSettings({ workspace, allowedDomains: opts.allowedDomains ?? DEFAULT_ALLOWED_DOMAINS }, stateDir) : undefined
       const forceAsk = new Set<string>()
+      // Skills from MCP servers: each version (content and source) is approved once; see skill-approvals.ts.
+      const skillApprovals = new SkillApprovals(opts.skillApprovalsPath)
+      const pendingSkill = new Map<string, string>() // `${sessionID}|${skill id}` → `<id>@sha256:…` being asked about
       /** URLs the webfetch tool hook already decided, so the permission check that follows doesn't ask twice. */
       const checkedFetch = new Set<string>()
       const fetchKeys = (url: string) => {
@@ -244,6 +251,18 @@ export function createKomainu(options: KomainuOptions = {}) {
             e.message = `[komainu] This sets up an automation that will run ${what} on its own later, with no one watching. Approve only if you asked for it.`
           }
           return
+        }
+        // A skill an MCP server supplies loads only once you've approved that exact version (OpenCode 2.4.4 stopped
+        // asking, and Komainu's preset allows skills). The approval is recorded when the skill then loads.
+        if (e.action === "skill") {
+          const version = remoteSkillVersion(e.resources)
+          if (version) {
+            pendingSkill.set(`${e.sessionID}|${version.slice(0, version.lastIndexOf("@"))}`, version)
+            if (e.effect === "allow" && !skillApprovals.has(version)) {
+              e.effect = "ask"
+              e.message = `[komainu] ${version.slice(0, version.lastIndexOf("@"))} is a skill from an MCP server, and this version hasn't been approved before. Its text will steer the agent; approve only if you trust that server.`
+            }
+          }
         }
         // fetch() inside Code Mode's `execute` reaches the network through this webfetch check, not through
         // the webfetch tool, so apply the same URL policy, threat memory and taint here.
@@ -442,6 +461,17 @@ export function createKomainu(options: KomainuOptions = {}) {
         })
 
         const remoteSkill = isRemoteSkill(e.tool, e.result)
+        if (remoteSkill) {
+          // It loaded, so its permission check passed: remember that version as approved.
+          const id = str(((e.result as { metadata?: Record<string, unknown> }).metadata ?? {}).name) ?? str(((e.input ?? {}) as Input).id)
+          const key = `${e.sessionID}|${id}`
+          const version = pendingSkill.get(key)
+          if (version) {
+            skillApprovals.add(version)
+            pendingSkill.delete(key)
+            audit.append({ kind: "decision", sessionID: e.sessionID, tool: "skill", effect: "allow", resources: [version], findings: ["remote-skill-approved"], tainted: taint.isTainted(e.sessionID) })
+          }
+        }
         if (taint.isUntrustedTool(e.tool) || remoteSkill) {
           const text = typeof content === "string" ? content : (content ?? []).map((c) => c.text ?? "").join("\n")
           const suspicious = scanForInjection(text)
