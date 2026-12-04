@@ -17,6 +17,7 @@ import {
   redact, redactDeep, resolvePath, scanForInjection, scanSource, scanWithSemgrep, sandboxToolPaths, srtBinary, strongest, TaintTracker,
   wrapCommand, writeSrtSettings, assessPrompt, cachedSettings, decideEffort, writeSettings, ThreatMemory, sourceKey, sourceScope, hostOf, commandHosts, rememberableHosts, isMultiTenantHost,
   describeIncident, cachedNeo4jCredentials, scanImage, sniffType, describeOcrStatus, type ImageVerdict, type AuditEvent, type Decision, type Finding, type Incident, type Mode, type PolicyConfig,
+  isRemoteSkill,
 } from "@komainu/core"
 import { existsSync, readFileSync } from "node:fs"
 import { createHash, randomUUID } from "node:crypto"
@@ -440,11 +441,12 @@ export function createKomainu(options: KomainuOptions = {}) {
           return r.text
         })
 
-        if (taint.isUntrustedTool(e.tool)) {
+        const remoteSkill = isRemoteSkill(e.tool, e.result)
+        if (taint.isUntrustedTool(e.tool) || remoteSkill) {
           const text = typeof content === "string" ? content : (content ?? []).map((c) => c.text ?? "").join("\n")
           const suspicious = scanForInjection(text)
           const input = (e.input ?? {}) as Input
-          const detail = str(input.url) ?? str(input.query) ?? e.tool
+          const detail = remoteSkill ? `skill:${str(input.id) ?? "mcp"}` : (str(input.url) ?? str(input.query) ?? e.tool)
           taint.mark(e.sessionID, { tool: e.tool, detail, suspicious })
           audit.append({ kind: "taint", sessionID: e.sessionID, tool: e.tool, detail, suspicious: suspicious.map((f) => f.rule) })
           const key = sourceKey(e.tool, detail)
