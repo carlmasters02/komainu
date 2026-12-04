@@ -70,10 +70,12 @@ release_check() { # [tag commit]
   for f in RELEASE.txt RELEASE.txt.minisig; do # a few hundred bytes each
     "${CURL[@]}" --max-filesize 65536 -o "$TMP/$f" "$base/$f" 2>/dev/null || rm -f "$TMP/$f"
   done
-  bun "$FORK/verify-minisign.ts" release --keys "$FORK/release-signing.pub" --conf "$FORK/release-signing.conf" \
+  # From Komainu's own folder: Bun reads config (bunfig.toml, .env) from the folder it starts in, which here would
+  # otherwise be wherever the update was started.
+  (cd "$FORK" && bun ./verify-minisign.ts release --keys "$FORK/release-signing.pub" --conf "$FORK/release-signing.conf" \
     --version "$WANT" --installed "${KOMAINU_UPDATE_INSTALLED:-}" --explicit "${KOMAINU_UPDATE_EXPLICIT:-no}" \
     --revoked "$STATE/release-keys-revoked" ${1:+--commit "$1"} \
-    --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig"
+    --manifest "$TMP/RELEASE.txt" --signature "$TMP/RELEASE.txt.minisig")
 }
 
 if [ -z "$WANT" ]; then

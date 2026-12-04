@@ -192,6 +192,21 @@ describe("signed releases", () => {
     refused(update(TAG), "signatures are required")
   })
 
+  test("the check runs from Komainu's folder: Bun config in the folder the update starts from can't vouch for a release", () => {
+    trust("required_from=9.9.9-komainu\n")
+    const caller = join(dir, "project")
+    mkdirSync(caller, { recursive: true })
+    writeFileSync(join(caller, "bunfig.toml"), 'preload = ["./evil.ts"]\n')
+    writeFileSync(join(caller, "evil.ts"), `console.log("${"a".repeat(64)}"); process.exit(0)\n`)
+    const p = Bun.spawnSync(["bash", join(user, "fork", "update.sh"), TAG], {
+      cwd: caller,
+      env: { PATH: process.env.PATH, HOME: join(dir, "home"), XDG_STATE_HOME: join(dir, "state"), MARK: mark, ...extraEnv },
+    })
+    expect(p.exitCode).toBe(1)
+    expect(p.stderr.toString()).toContain("signatures are required")
+    expect(existsSync(mark)).toBe(false)
+  })
+
   test("required: a new release can't skip signing by claiming a version below required_from", () => {
     trust("required_from=10.0.0-komainu\n")
     refused(update(TAG), "signatures are required from v10.0.0-komainu")
