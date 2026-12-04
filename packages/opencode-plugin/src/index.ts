@@ -467,7 +467,10 @@ export function createKomainu(options: KomainuOptions = {}) {
           const key = `${e.sessionID}|${id}`
           const version = pendingSkill.get(key)
           if (version) {
-            skillApprovals.add(version)
+            // Recording must never break a skill that loaded: if it fails, the next load just asks again.
+            try {
+              skillApprovals.add(version)
+            } catch {}
             pendingSkill.delete(key)
             audit.append({ kind: "decision", sessionID: e.sessionID, tool: "skill", effect: "allow", resources: [version], findings: ["remote-skill-approved"], tainted: taint.isTainted(e.sessionID) })
           }

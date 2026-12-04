@@ -7,7 +7,7 @@
  * The record lives in Komainu's settings folder (outside every workspace, so a sandboxed command can't pre-approve
  * anything) and is shared by all projects and windows. A damaged file counts as empty: everything asks again.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { settingsDir } from "./settings.js"
 
@@ -34,13 +34,44 @@ export class SkillApprovals {
     return VERSIONED.test(version) && this.read().has(version)
   }
 
+  /** Records an approval. Several Komainu windows share the file, so the read-modify-write happens under a lock. */
   add(version: string) {
-    if (!VERSIONED.test(version)) return
-    const all = this.read()
-    if (all.has(version)) return
-    all.add(version)
+    if (!VERSIONED.test(version) || this.has(version)) return
     mkdirSync(dirname(this.path), { recursive: true })
-    writeFileSync(`${this.path}.tmp`, JSON.stringify([...all].sort(), null, 2) + "\n")
-    renameSync(`${this.path}.tmp`, this.path)
+    withLock(`${this.path}.lock`, () => {
+      const all = this.read()
+      if (all.has(version)) return
+      all.add(version)
+      const tmp = `${this.path}.${process.pid}.${Date.now()}.tmp`
+      writeFileSync(tmp, JSON.stringify([...all].sort(), null, 2) + "\n")
+      renameSync(tmp, this.path)
+    })
+  }
+}
+
+// An exclusive lock file. A lock older than STALE_MS belongs to a process that died mid-write and is taken over.
+const STALE_MS = 10_000
+const WAIT_MS = 5_000
+function withLock(lock: string, fn: () => void) {
+  const until = Date.now() + WAIT_MS
+  for (;;) {
+    try {
+      closeSync(openSync(lock, "wx"))
+      break
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > STALE_MS) unlinkSync(lock)
+      } catch {}
+      if (Date.now() > until) throw new Error(`timed out waiting for ${lock}`)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+  try {
+    fn()
+  } finally {
+    try {
+      unlinkSync(lock)
+    } catch {}
   }
 }
