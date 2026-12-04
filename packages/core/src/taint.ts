@@ -24,6 +24,22 @@ export const BUILTIN_LOCAL_TOOLS = new Set([
   "file_diff", "list_mcp_resources", "artifact_create", "artifact_read", "artifact_update", "artifact_delete",
 ])
 
+/**
+ * Skills usually come from this machine, but OpenCode (2.4+) also loads skills an MCP server provides, and from 2.4.4
+ * without asking. That text is written by the server, so it is untrusted like any other MCP output. OpenCode gives such
+ * a skill a virtual `skill://` directory and says in its text which server it came from; either is enough here, since
+ * a false match only means more caution.
+ */
+export function isRemoteSkill(tool: string, result: { readonly metadata?: unknown; readonly content?: unknown } | undefined) {
+  if (tool !== "skill" || !result) return false
+  const directory = (result.metadata as { directory?: unknown } | undefined)?.directory
+  if (typeof directory === "string" && directory.startsWith("skill://")) return true
+  const text = typeof result.content === "string"
+    ? result.content
+    : Array.isArray(result.content) ? result.content.map((c) => (c as { text?: string })?.text ?? "").join("\n") : ""
+  return text.includes('This skill comes from MCP server "')
+}
+
 export class TaintTracker {
   private readonly sessions = new Map<string, TaintSource[]>()
   constructor(
