@@ -5,8 +5,17 @@ import { join } from "node:path"
 import { shellQuote, srtBinary, wrapCommand, writeSrtSettings } from "../src/index.js"
 
 const srt = srtBinary()
-// Some CI runners (e.g. Ubuntu 24.04 AppArmor) block unprivileged user namespaces; probe instead of assuming.
-const ready = !!srt && (process.platform === "darwin" || !!Bun.which("bwrap")) && Bun.spawnSync([srt, "-c", "true"]).exitCode === 0
+// Some machines (e.g. Ubuntu 24.04's AppArmor default) block the user namespaces bwrap needs; probe instead of assuming.
+const probe = srt ? Bun.spawnSync([srt, "-c", "true"], { stderr: "pipe" }) : undefined
+const ready = !!srt && (process.platform === "darwin" || !!Bun.which("bwrap")) && probe?.exitCode === 0
+
+// CI sets KOMAINU_REQUIRE_SANDBOX=1: there, a sandbox that can't start is a failure, never a skip.
+// (fork/ci/require-sandbox-tests.ts also fails CI if any test below is skipped.)
+if (process.env.KOMAINU_REQUIRE_SANDBOX === "1" && !ready)
+  test("the real sandbox must run here (KOMAINU_REQUIRE_SANDBOX=1)", () => {
+    const why = !srt ? "srt not found" : process.platform !== "darwin" && !Bun.which("bwrap") ? "bwrap not found" : probe?.stderr.toString()
+    throw new Error(`the real sandbox can't start: ${why}`)
+  })
 
 describe.skipIf(!ready)("srt sandbox (integration)", () => {
   const ws = mkdtempSync(join(tmpdir(), "komainu-sbx-"))

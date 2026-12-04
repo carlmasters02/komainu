@@ -60,6 +60,13 @@ describe("workflow structure", () => {
     for (const j of Object.values(ci.wf.jobs)) expect(j.permissions).toBeUndefined()
   })
 
+  test("runs hourly off the top of the hour, on main pushes under fork/, and by hand", () => {
+    // GitHub drops some scheduled runs under load (most of them on 2026-12-01/02), so the slots must be frequent.
+    expect(sync.wf.on.schedule).toEqual([{ cron: "41 * * * *" }])
+    expect(sync.wf.on.push).toEqual({ branches: ["main"], paths: ["fork/**", ".github/workflows/upstream-sync.yml"] })
+    expect(Object.keys(sync.wf.on).sort()).toEqual(["push", "schedule", "workflow_dispatch"])
+  })
+
   test("the only write job waits for approval in the release environment", () => {
     const p = sync.wf.jobs.publish
     expect(p.environment).toBe("release")
@@ -100,6 +107,20 @@ describe("workflow structure", () => {
     const b = sync.wf.jobs.build.steps.find((s) => s.id === "build")!
     expect(b.env?.KOMAINU_EXPECT_COMMIT).toBe("${{ steps.genuine.outputs.commit }}")
     expect(find("build", "genuine")).toMatch(/^commit=\$\(fork\/verify-upstream-tag\.sh "\$TAG"\)$/m)
+  })
+
+  test("CI must run every real-sandbox test, and allows user namespaces for bwrap alone", () => {
+    const st = steps(ci.wf)
+    const runs = st.map((s) => s.run ?? "").join("\n")
+    expect(st.find((s) => s.run === "bun test")?.env?.KOMAINU_REQUIRE_SANDBOX).toBe("1")
+    expect(runs.match(/bun fork\/ci\/require-sandbox-tests\.ts/g)?.length).toBe(2)
+    expect(runs).toContain("fork/ci/allow-bwrap-userns.sh")
+    // Never the system-wide switch: only bwrap gets user namespaces, and only the bwrap profile is swapped out.
+    const script = readFileSync(join(import.meta.dir, "..", "ci", "allow-bwrap-userns.sh"), "utf8")
+    for (const t of [runs, script])
+      expect(t).not.toMatch(/sysctl (-w|--system|-p)|\/etc\/sysctl|apparmor_restrict_unprivileged_userns=0|aa-disable|aa-complain|aa-teardown/)
+    expect(script.match(/apparmor_parser -R \S+/g)).toEqual(["apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"])
+    expect(script).toContain("profile komainu-ci-bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}")
   })
 
   test("CI and the sync install the sandbox runtime from the pinned lockfile, never from npm", () => {
