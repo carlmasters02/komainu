@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
 # CI only. Ubuntu 24.04 stops unprivileged programs from creating user namespaces unless an AppArmor profile allows
-# it, and the sandbox (bwrap, under srt) needs one. This allows it for /usr/bin/bwrap alone, which is Ubuntu's
-# per-program route, instead of turning the restriction off for every program (the system-wide sysctl). It changes
-# only the throwaway runner, and changes no workflow permissions.
+# it. GitHub's runner image also loads Ubuntu's bwrap-userns-restrict profile, which lets bwrap create the namespace
+# but drops the capabilities inside it, so bwrap can't set up the isolated network the sandbox (srt) relies on.
+# This swaps that one profile for a plain one that allows user namespaces for /usr/bin/bwrap alone. The system-wide
+# restriction stays on for every other program, nothing else is unloaded, only this throwaway runner changes, and
+# no workflow permissions change.
 set -euo pipefail
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" != 1 ]; then
   echo "user namespaces aren't restricted on this runner; nothing to do"
   exit 0
 fi
 [ "$(command -v bwrap)" = /usr/bin/bwrap ] || { echo "✗ expected bwrap at /usr/bin/bwrap" >&2; exit 1; }
+# Two profiles can't both attach to /usr/bin/bwrap (AppArmor then applies neither), so the shipped one goes first.
+if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+fi
 sudo tee /etc/apparmor.d/komainu-ci-bwrap >/dev/null <<'PROFILE'
 abi <abi/4.0>,
 include <tunables/global>
@@ -18,13 +24,6 @@ profile komainu-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
 }
 PROFILE
 sudo apparmor_parser -r /etc/apparmor.d/komainu-ci-bwrap
+bwrap --unshare-all --dev-bind / / true || { echo "✗ bwrap still can't create an isolated sandbox" >&2; exit 1; }
 echo "✓ user namespaces allowed for /usr/bin/bwrap only; the restriction stays on for everything else:" \
   "kernel.apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
-# TEMP DIAGNOSTICS
-echo "--- profiles mentioning bwrap/userns:"; grep -l -E "bwrap|userns" /etc/apparmor.d/* 2>/dev/null || true
-sudo aa-status 2>/dev/null | grep -i -E "bwrap|unprivileged_userns|profiles are loaded" || true
-echo "--- bwrap tests:"; bwrap --version
-bwrap --unshare-user --dev-bind / / cat /proc/self/attr/current 2>&1 || true
-bwrap --unshare-all --dev-bind / / cat /proc/self/attr/current 2>&1 || true
-bwrap --unshare-net --dev-bind / / true 2>&1 && echo "unshare-net OK" || true
-sudo dmesg 2>/dev/null | grep -i apparmor | tail -5 || true
