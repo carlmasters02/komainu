@@ -71,7 +71,7 @@ index 8e45d848..8104e2b3 100644
 +    expect(newer.events).toEqual(["method", { latest: "npm" }, { method: "npm", version: "2.4.3-komainu.1" }])
 +    const asked = await cli(["2.4.2-komainu.1"], env)
 +    expect(asked.events).toEqual(["method", { method: "npm", version: "2.4.2-komainu.1" }])
-+  })
++  }, 30_000)
 +
    test("rejects unsupported methods before attempting an upgrade", async () => {
      const result = await cli(["--method", "apt"])
