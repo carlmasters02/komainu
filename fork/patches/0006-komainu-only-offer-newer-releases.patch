@@ -1,7 +1,7 @@
-From 98dc7638d03ae75f0425f5a22f141f273045d98a Mon Sep 17 00:00:00 2001
+From 6f5b8283f19cff9eaae67952ee71b5992eb576e3 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 04:33:19 +0000
-Subject: [PATCH] komainu: only offer newer releases
+Subject: [PATCH 6/7] komainu: only offer newer releases
 
 OpenCode offers any release that differs from the installed one, which lets it roll users back. Komainu fixes problems by publishing a newer release, so offering an older one could only undo fixes (it showed up as "/update to install v2.4.0" on a newer build). The upgrade tests now expect Komainu's wording, and the version comparison has its own tests.
 ---
@@ -12,7 +12,7 @@ OpenCode offers any release that differs from the installed one, which lets it r
  create mode 100644 packages/cli/test/updater-action.test.ts
 
 diff --git a/packages/cli/src/services/updater-action.ts b/packages/cli/src/services/updater-action.ts
-index e147f34..579275b 100644
+index e147f34068..579275b456 100644
 --- a/packages/cli/src/services/updater-action.ts
 +++ b/packages/cli/src/services/updater-action.ts
 @@ -10,9 +10,30 @@ export function action(current: string, latest: string, policy: Policy): Action
@@ -48,7 +48,7 @@ index e147f34..579275b 100644
    const match = input.trim().match(versionPattern)
 diff --git a/packages/cli/test/updater-action.test.ts b/packages/cli/test/updater-action.test.ts
 new file mode 100644
-index 0000000..7fc77c3
+index 0000000000..7fc77c3a76
 --- /dev/null
 +++ b/packages/cli/test/updater-action.test.ts
 @@ -0,0 +1,12 @@
@@ -65,10 +65,10 @@ index 0000000..7fc77c3
 +  for (const [cur, latest, want] of cases) expect([cur, latest, action(cur, latest, "notify")]).toEqual([cur, latest, want])
 +})
 diff --git a/packages/cli/test/upgrade.test.ts b/packages/cli/test/upgrade.test.ts
-index 7ba3b3c..8e45d84 100644
+index f4f7a661c2..5509450d26 100644
 --- a/packages/cli/test/upgrade.test.ts
 +++ b/packages/cli/test/upgrade.test.ts
-@@ -51,14 +51,14 @@ describe("upgrade command", () => {
+@@ -52,14 +52,14 @@ describe.concurrent("upgrade command", () => {
      const result = await cli(["v0.0.0-beta-old"])
      expect(result.exitCode).toBe(0)
      expect(result.events).toEqual(["method"])
@@ -85,6 +85,3 @@ index 7ba3b3c..8e45d84 100644
    })
  
    test("rejects unsupported methods before attempting an upgrade", async () => {
--- 
-2.43.0
-

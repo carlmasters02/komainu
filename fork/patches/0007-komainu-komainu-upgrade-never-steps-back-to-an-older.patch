@@ -1,4 +1,4 @@
-From cc72e526b4de9dc899e417a6cba3d1b2a28c04f4 Mon Sep 17 00:00:00 2001
+From 309fe412362b6fe205cdb9d10206378e063b73f9 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 07:57:08 +0000
 Subject: [PATCH 7/7] komainu: komainu upgrade never steps back to an older
@@ -12,7 +12,7 @@ Subject: [PATCH 7/7] komainu: komainu upgrade never steps back to an older
  3 files changed, 25 insertions(+), 2 deletions(-)
 
 diff --git a/packages/cli/src/commands/handlers/upgrade.ts b/packages/cli/src/commands/handlers/upgrade.ts
-index 441f2e71..43b7fc0e 100644
+index 441f2e710a..43b7fc0e0d 100644
 --- a/packages/cli/src/commands/handlers/upgrade.ts
 +++ b/packages/cli/src/commands/handlers/upgrade.ts
 @@ -3,6 +3,7 @@ import { Effect, Option } from "effect"
@@ -41,7 +41,7 @@ index 441f2e71..43b7fc0e 100644
        log.info(`From ${OPENCODE_VERSION} → ${version}`)
        const progress = spinner()
 diff --git a/packages/cli/test/fixture/upgrade.ts b/packages/cli/test/fixture/upgrade.ts
-index 9a5b95e0..4ab4e0a9 100644
+index 9a5b95e0b4..4ab4e0a9c3 100644
 --- a/packages/cli/test/fixture/upgrade.ts
 +++ b/packages/cli/test/fixture/upgrade.ts
 @@ -27,7 +27,7 @@ await Effect.runPromise(
@@ -54,10 +54,10 @@ index 9a5b95e0..4ab4e0a9 100644
        upgrade: (method, version) =>
          Effect.suspend(() => {
 diff --git a/packages/cli/test/upgrade.test.ts b/packages/cli/test/upgrade.test.ts
-index 8e45d848..8104e2b3 100644
+index 5509450d26..104309d017 100644
 --- a/packages/cli/test/upgrade.test.ts
 +++ b/packages/cli/test/upgrade.test.ts
-@@ -61,6 +61,18 @@ describe("upgrade command", () => {
+@@ -62,6 +62,18 @@ describe.concurrent("upgrade command", () => {
      expect(result.stdout).toContain("Run komainu-update")
    })
  
@@ -76,7 +76,7 @@ index 8e45d848..8104e2b3 100644
    test("rejects unsupported methods before attempting an upgrade", async () => {
      const result = await cli(["--method", "apt"])
      expect(result.exitCode).not.toBe(0)
-@@ -87,7 +99,7 @@ async function cli(args: string[], env: Record<string, string> = {}, entry = "fi
+@@ -88,7 +100,7 @@ async function cli(args: string[], env: Record<string, string> = {}, entry = "fi
    const root = await mkdtemp(path.join(os.tmpdir(), "opencode-upgrade-"))
    try {
      const child = Bun.spawn(
@@ -85,6 +85,3 @@ index 8e45d848..8104e2b3 100644
        {
          cwd: path.join(import.meta.dir, ".."),
          env: {
--- 
-2.43.0
-

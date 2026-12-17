@@ -1,7 +1,7 @@
-From da2d471cdb24683c74c32b211b0feca40924e465 Mon Sep 17 00:00:00 2001
+From 974499ce8fa346c617a827a3aa9d71866f5c8404 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 04:30:16 +0000
-Subject: [PATCH] komainu: keep the sandbox on automation shell commands
+Subject: [PATCH 5/7] komainu: keep the sandbox on automation shell commands
 
 Automation shell runs reset the command to the stored text after the shell create.before hooks, which threw away the plugin's OS-sandbox wrapping, so every shell automation ran unsandboxed. The stored command is still what runs, but plugins can now wrap it; the working directory, shell and timeout stay fixed. Adds a regression test.
 ---
@@ -10,7 +10,7 @@ Automation shell runs reset the command to the stored text after the shell creat
  2 files changed, 46 insertions(+), 2 deletions(-)
 
 diff --git a/packages/core/src/automation/shell.ts b/packages/core/src/automation/shell.ts
-index d1ae10e..9b67354 100644
+index d9ee0a6009..af52b4752a 100644
 --- a/packages/core/src/automation/shell.ts
 +++ b/packages/core/src/automation/shell.ts
 @@ -71,8 +71,8 @@ export const start = Effect.fnUntraced(function* (
@@ -25,10 +25,10 @@ index d1ae10e..9b67354 100644
          input.shell = program
          input.timeout = 0
 diff --git a/packages/core/test/automation-shell.test.ts b/packages/core/test/automation-shell.test.ts
-index e3efb3a..6914af4 100644
+index 4f1895ea8b..716baae94e 100644
 --- a/packages/core/test/automation-shell.test.ts
 +++ b/packages/core/test/automation-shell.test.ts
-@@ -171,6 +171,50 @@ it.live("uses the saved location after the creating session moves and pauses if
+@@ -268,6 +268,50 @@ it.live("uses the saved location after the creating session moves and pauses if
    }),
  )
  
@@ -79,6 +79,3 @@ index e3efb3a..6914af4 100644
  it.live("rejects a shell action that changes to a denied external directory", () =>
    Effect.gen(function* () {
      const directory = AbsolutePath.make((yield* tmpdirScoped()).path)
--- 
-2.43.0
-

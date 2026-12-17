@@ -1,7 +1,7 @@
-From 458343ba801f9fed21783fe3dd48172bc6850feb Mon Sep 17 00:00:00 2001
+From 8fbb96ae25123d0de8c9b87113e798e22d825169 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 10:57:25 +0000
-Subject: [PATCH 3/3] komainu: exit banner and resume hints
+Subject: [PATCH 3/7] komainu: exit banner and resume hints
 
 ---
  packages/tui/src/mini/splash.ts       | 2 +-
@@ -9,7 +9,7 @@ Subject: [PATCH 3/3] komainu: exit banner and resume hints
  2 files changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/packages/tui/src/mini/splash.ts b/packages/tui/src/mini/splash.ts
-index 123b224..232980b 100644
+index 123b224f45..232980b277 100644
 --- a/packages/tui/src/mini/splash.ts
 +++ b/packages/tui/src/mini/splash.ts
 @@ -181,7 +181,7 @@ function buildExit(input: SplashWriterInput, ctx: ScrollbackRenderContext): Scro
@@ -22,7 +22,7 @@ index 123b224..232980b 100644
    const commandHeight = wide ? 1 : Math.ceil(stringWidth(command) / width)
  
 diff --git a/packages/tui/src/util/presentation.ts b/packages/tui/src/util/presentation.ts
-index d6416a0..36b674c 100644
+index d6416a02f1..36b674c432 100644
 --- a/packages/tui/src/util/presentation.ts
 +++ b/packages/tui/src/util/presentation.ts
 @@ -11,6 +11,8 @@ function wordmark(pad = "") {
@@ -47,6 +47,3 @@ index d6416a0..36b674c 100644
        : []),
    ].join("\n")
  }
--- 
-2.43.0
-

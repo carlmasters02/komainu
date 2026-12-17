@@ -1,7 +1,7 @@
-From 35838baaa6c2e06961f570cc8753b4872585ab03 Mon Sep 17 00:00:00 2001
+From 4220f2354f59000fcab1e62d12f37fcf156d3241 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Wed, 18 Nov 2026 12:11:15 +0000
-Subject: [PATCH] komainu: updates come from Komainu releases
+Subject: [PATCH 4/7] komainu: updates come from Komainu releases
 
 The updater gains a "komainu" install method, picked whenever the komainu-update script sits next to the binary. /update and the startup update notice then check Komainu's GitHub releases (one is published for every OpenCode release) and install through komainu-update, instead of looking for an OpenCode install and offering plain OpenCode. The update dialog and `komainu upgrade` talk about Komainu, and say which OpenCode version it is built on.
 ---
@@ -11,7 +11,7 @@ The updater gains a "komainu" install method, picked whenever the komainu-update
  3 files changed, 73 insertions(+), 11 deletions(-)
 
 diff --git a/packages/cli/src/commands/handlers/upgrade.ts b/packages/cli/src/commands/handlers/upgrade.ts
-index b29b593..441f2e7 100644
+index b29b59302d..441f2e710a 100644
 --- a/packages/cli/src/commands/handlers/upgrade.ts
 +++ b/packages/cli/src/commands/handlers/upgrade.ts
 @@ -17,14 +17,14 @@ export default Runtime.handler(
@@ -32,7 +32,7 @@ index b29b593..441f2e7 100644
          return
        }
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
-index 0c38bab..2566e9c 100644
+index 0c38bab220..2566e9c8ed 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
 @@ -11,7 +11,13 @@ import { RetainedImage } from "./retained-image"
@@ -161,7 +161,7 @@ index 0c38bab..2566e9c 100644
        npm: [
          npm,
 diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
-index bd4a56c..5c5dcd0 100644
+index bd4a56ce65..5c5dcd07e2 100644
 --- a/packages/tui/src/component/dialog-update.tsx
 +++ b/packages/tui/src/component/dialog-update.tsx
 @@ -1,6 +1,7 @@
@@ -217,6 +217,3 @@ index bd4a56c..5c5dcd0 100644
              </Match>
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
--- 
-2.43.0
-
