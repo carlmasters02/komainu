@@ -1,7 +1,7 @@
-From 564396a598cde15ef689ad0f45a0637de0da085a Mon Sep 17 00:00:00 2001
+From 487fa62068fb3ab81d95609afb565ea9089866de Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 10:57:25 +0000
-Subject: [PATCH 2/3] komainu: guardian-lion logo and wordmark
+Subject: [PATCH 2/7] komainu: guardian-lion logo and wordmark
 
 ---
  packages/tui/src/component/logo.tsx | 21 ++++++++++++++++-----
@@ -9,11 +9,11 @@ Subject: [PATCH 2/3] komainu: guardian-lion logo and wordmark
  2 files changed, 25 insertions(+), 7 deletions(-)
 
 diff --git a/packages/tui/src/component/logo.tsx b/packages/tui/src/component/logo.tsx
-index 2c3abc3..5f9bd9a 100644
+index db9df11f36..7ef0a7b9e9 100644
 --- a/packages/tui/src/component/logo.tsx
 +++ b/packages/tui/src/component/logo.tsx
 @@ -3,7 +3,7 @@ import { For, type JSX } from "solid-js"
- import { useTerminalDimensions } from "@opentui/solid"
+ import { useTerminalDimensions } from "../util/terminal-dimensions"
  import { useTheme } from "../context/theme"
  import { tint } from "../theme/color"
 -import { go, logo } from "../logo"
@@ -71,7 +71,7 @@ index 2c3abc3..5f9bd9a 100644
            )}
          </For>
 diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
-index 8c570fb..fabb60e 100644
+index 8c570fb934..fabb60e5b2 100644
 --- a/packages/tui/src/logo.ts
 +++ b/packages/tui/src/logo.ts
 @@ -1,6 +1,13 @@
@@ -90,6 +90,3 @@ index 8c570fb..fabb60e 100644
  }
  
  export const go = {
--- 
-2.43.0
-
