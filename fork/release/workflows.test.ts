@@ -82,6 +82,13 @@ describe("workflow structure", () => {
         expect(s.with?.["persist-credentials"]).toBe(false)
   })
 
+  test("publish fetches the release files before it writes to main, so expired files leave main untouched", () => {
+    const names = sync.wf.jobs.publish.steps.map((s) => s.name)
+    const download = names.indexOf("Get the release files from the build job")
+    expect(download).toBeGreaterThan(-1)
+    expect(download).toBeLessThan(names.indexOf("Adopt the verified tag on main"))
+  })
+
   test("publish and report run no upstream code, build, package install or repository script", () => {
     const banned = /fork\/|\bbun\b|\bnpm\b|\bnpx\b|\bnode\b|build\.sh|\.\/release\/|bash -c|\bsource\b|curl|wget|apt-get/
     for (const job of ["publish", "report"]) {
