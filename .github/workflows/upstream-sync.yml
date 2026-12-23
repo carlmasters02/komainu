@@ -186,6 +186,14 @@ jobs:
             exit 1
           fi
 
+      # Before anything is written: the files expire (retention-days above) while an approval can still be waiting.
+      - name: Get the release files from the build job
+        if: needs.build.outputs.publish == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+          path: release
+
       - name: Adopt the verified tag on main
         if: needs.build.outputs.adopt == 'true'
         env:
@@ -202,13 +210,6 @@ jobs:
           git add fork/UPSTREAM fork/UPSTREAM_COMMIT
           git commit -m "chore(fork): sync with OpenCode $TAG"
           git push origin HEAD:main
-
-      - name: Get the release files from the build job
-        if: needs.build.outputs.publish == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: release
-          path: release
 
       - name: Check the release files
         if: needs.build.outputs.publish == 'true'
