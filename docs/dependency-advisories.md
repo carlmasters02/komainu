@@ -47,3 +47,19 @@ OpenCode release Komainu builds, moves to tar 8, or when a 7.x release fixes the
 
 **Look again sooner if** the guard test fails (OpenCode stopped using pacote's filter), or a node-tar advisory
 affects file entries that pacote extracts.
+
+## `bun audit` review (assessed 2026-12-27)
+
+**Status: no dependency change.** Checked Komainu's `bun.lock`, `fork/sandbox-runtime/bun.lock` and OpenCode's `bun.lock`
+at v2.6.4 (pinned) and v2.6.7. This assessment uses the advisory titles and affected ranges; nothing was reproduced.
+
+| Package | Where | Assessment |
+|---|---|---|
+| cross-spawn 7.0.6: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f | Komainu's `bun.lock`, through the dev dependency `@opencode/plugin` | **The binary is not affected.** OpenCode's lockfile has the patched 7.1.2 at both tags. The titles that name a platform name Windows, and Komainu builds only Linux and macOS binaries (Windows users run it in WSL, which is Linux). |
+| tar: GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325 (new since the node-tar entry above) | Binary (7.5.22) | **Mitigated, not patched.** Both concern link paths. pacote's filter drops link entries, and node-tar does not hand filtered entries to the code that reserves paths. |
+| tar: GHSA-9239-v992-p74f (new since the node-tar entry above) | Binary (7.5.22) | **Remaining availability risk**, as for the other resource-exhaustion advisories above. |
+| glob 13.0.5, minimatch 10.2.5 (moderate, matching limits) | Binary and Komainu's `bun.lock` | **Not patched.** Comes with OpenCode's own lockfile; adopt when OpenCode moves. |
+| parse5 7.3.0: GHSA-wp8c-jm64-5g84 | Komainu's `bun.lock`, through the Solid JSX compiler; also in OpenCode's | **Low exposure.** A denial of service in HTML parsing; in Komainu's workspace the parser compiles its own source. |
+| zod 3.25.76: GHSA-mrhx-c7xc-m3w5 | `fork/sandbox-runtime` (the `srt` sandbox runtime) | **Low exposure.** A memory-exhaustion issue in validation; `srt` validates the settings Komainu writes. OpenCode's lockfile has the patched 4.6.7. |
+
+**Look again** at each OpenCode adoption, or when the sandbox runtime pin changes.
