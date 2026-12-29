@@ -1,4 +1,4 @@
-From 4220f2354f59000fcab1e62d12f37fcf156d3241 Mon Sep 17 00:00:00 2001
+From e8cae613b57e49055ed29761cdee11ae38ca19ce Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Wed, 18 Nov 2026 12:11:15 +0000
 Subject: [PATCH 4/7] komainu: updates come from Komainu releases
@@ -32,7 +32,7 @@ index b29b59302d..441f2e710a 100644
          return
        }
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
-index 0c38bab220..2566e9c8ed 100644
+index 13b18f760a..caa9c97953 100644
 --- a/packages/cli/src/services/updater.ts
 +++ b/packages/cli/src/services/updater.ts
 @@ -11,7 +11,13 @@ import { RetainedImage } from "./retained-image"
@@ -67,15 +67,15 @@ index 0c38bab220..2566e9c8ed 100644
    const installedPackage = yield* Effect.gen(function* () {
      const directory = path.dirname(path.dirname(executable))
      const manifest: { name: string; bin?: Record<string, string> } = yield* fs
-@@ -252,6 +261,7 @@ const make = Effect.gen(function* () {
+@@ -257,6 +266,7 @@ const make = Effect.gen(function* () {
    })
  
    const method = Effect.fnUntraced(function* () {
 +    if (komainuInstalled) return "komainu" as const
-     if (executable === curlBinary) return "curl"
+     if (installedCurl) return "curl"
      if (installedFormula) return "brew"
      if (installedWinget) return "winget"
-@@ -286,7 +296,7 @@ const make = Effect.gen(function* () {
+@@ -291,7 +301,7 @@ const make = Effect.gen(function* () {
  
    const removalCommand = (method: Method) => {
      if (method === "winget") return ["winget", "uninstall", ...wingetArgs]
@@ -84,7 +84,7 @@ index 0c38bab220..2566e9c8ed 100644
      const commands = {
        npm: [npm, "uninstall", "--global", ...npmPrefixArgs, installedPackage],
        pnpm: ["pnpm", "remove", "--global", installedPackage],
-@@ -398,10 +408,57 @@ const make = Effect.gen(function* () {
+@@ -403,10 +413,57 @@ const make = Effect.gen(function* () {
      return version
    })
  
@@ -143,7 +143,7 @@ index 0c38bab220..2566e9c8ed 100644
        ),
      )
  
-@@ -483,6 +540,7 @@ const make = Effect.gen(function* () {
+@@ -484,6 +541,7 @@ const make = Effect.gen(function* () {
    const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
      if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
      const version = input.trim().replace(/^v/, "")
@@ -151,7 +151,7 @@ index 0c38bab220..2566e9c8ed 100644
      const packageName =
        method === "winget"
          ? wingetPackage
-@@ -493,7 +551,7 @@ const make = Effect.gen(function* () {
+@@ -494,7 +552,7 @@ const make = Effect.gen(function* () {
      if (installedPackage && packageName !== installedPackage && (method === "pnpm" || method === "yarn")) {
        return yield* Effect.fail(new Error(`Reinstall ${target} with ${method} to migrate from ${installedPackage}.`))
      }
@@ -217,3 +217,6 @@ index bd4a56ce65..5c5dcd07e2 100644
              </Match>
              <Match when={current.type === "unavailable"}>
                <text fg={theme.text.muted} wrapMode="word">
+-- 
+2.43.0
+
