@@ -1,4 +1,4 @@
-From 6f5b8283f19cff9eaae67952ee71b5992eb576e3 Mon Sep 17 00:00:00 2001
+From d0994562b67d7de996965699f5f17f5611397ed2 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 04:33:19 +0000
 Subject: [PATCH 6/7] komainu: only offer newer releases
@@ -85,3 +85,6 @@ index f4f7a661c2..5509450d26 100644
    })
  
    test("rejects unsupported methods before attempting an upgrade", async () => {
+-- 
+2.43.0
+

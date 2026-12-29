@@ -1,4 +1,4 @@
-From 8fbb96ae25123d0de8c9b87113e798e22d825169 Mon Sep 17 00:00:00 2001
+From 01a62f5670718dfcd14e8c40d2c68a99935a9481 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Tue, 17 Nov 2026 10:57:25 +0000
 Subject: [PATCH 3/7] komainu: exit banner and resume hints
@@ -47,3 +47,6 @@ index d6416a02f1..36b674c432 100644
        : []),
    ].join("\n")
  }
+-- 
+2.43.0
+

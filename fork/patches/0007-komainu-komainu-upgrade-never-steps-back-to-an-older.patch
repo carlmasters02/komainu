@@ -1,4 +1,4 @@
-From 309fe412362b6fe205cdb9d10206378e063b73f9 Mon Sep 17 00:00:00 2001
+From 6d83bace3dd4a98b2a9e136e390b236eae937743 Mon Sep 17 00:00:00 2001
 From: carlmasters02 <169651373+carlmasters02@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 07:57:08 +0000
 Subject: [PATCH 7/7] komainu: komainu upgrade never steps back to an older
@@ -85,3 +85,6 @@ index 5509450d26..104309d017 100644
        {
          cwd: path.join(import.meta.dir, ".."),
          env: {
+-- 
+2.43.0
+

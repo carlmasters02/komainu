@@ -252,6 +252,27 @@ export function createKomainu(options: KomainuOptions = {}) {
           }
           return
         }
+        // Code Mode's `opencode://` requests (on by default from OpenCode 2.7) reach OpenCode's own API without going
+        // through a tool hook. Anything but a read can act outside this session (prompt another one, which hasn't
+        // read what this one has, or set up an automation), so hold writes to the taint and automation rules.
+        if (e.action === "opencode_api") {
+          const writes = e.resources.filter((r) => !r.startsWith("GET "))
+          if (writes.length === 0 || e.effect === "deny") return
+          const tainted = taint.isTainted(e.sessionID)
+          const automation = writes.some((r) => /^\S+ \/api\/experimental\/automation(\/|$)/.test(r))
+          if (!automation && !tainted) return
+          const effect = automation && tainted ? "deny" : "ask"
+          audit.append({ kind: "decision", sessionID: e.sessionID, tool: "execute", effect, resources: writes, findings: ["opencode-api"], tainted })
+          e.effect = effect
+          e.message =
+            effect === "deny"
+              ? "[komainu] Blocked: this session has read untrusted external content, so it can't change automations."
+              : automation
+                ? "[komainu] This changes an automation, which runs on its own later with no one watching. Approve only if you asked for it."
+                : "[komainu] This session has read untrusted external content; confirm this change through OpenCode's API."
+          if (effect === "deny") notify(e.sessionID, "⛩ Blocked an automation change from code")
+          return
+        }
         // A skill an MCP server supplies loads only once you've approved that exact version (OpenCode 2.4.4 stopped
         // asking, and Komainu's preset allows skills). The approval is recorded when the skill then loads.
         if (e.action === "skill") {
