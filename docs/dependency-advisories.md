@@ -47,3 +47,43 @@ OpenCode release Komainu builds, moves to tar 8, or when a 7.x release fixes the
 
 **Look again sooner if** the guard test fails (OpenCode stopped using pacote's filter), or a node-tar advisory
 affects file entries that pacote extracts.
+
+## `bun audit` review (assessed 2026-12-27)
+
+**Status: no dependency change.** Checked Komainu's `bun.lock`, `fork/sandbox-runtime/bun.lock` and OpenCode's `bun.lock`
+at v2.6.4 (pinned) and v2.6.7. This assessment uses the advisory titles and affected ranges; nothing was reproduced.
+
+| Package | Where | Assessment |
+|---|---|---|
+| cross-spawn 7.0.6: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f | Komainu's `bun.lock`, through the dev dependency `@opencode/plugin` | **The binary is not affected.** OpenCode's lockfile has the patched 7.1.2 at both tags. The titles that name a platform name Windows, and Komainu builds only Linux and macOS binaries (Windows users run it in WSL, which is Linux). |
+| tar: GHSA-5qxq-cgm8-6j7r, GHSA-343g-5v7x-x325 (new since the node-tar entry above) | Binary (7.5.22) | **Mitigated, not patched.** Both concern link paths. pacote's filter drops link entries, and node-tar does not hand filtered entries to the code that reserves paths. |
+| tar: GHSA-9239-v992-p74f (new since the node-tar entry above) | Binary (7.5.22) | **Remaining availability risk**, as for the other resource-exhaustion advisories above. |
+| glob 13.0.5, minimatch 10.2.5 (moderate, matching limits) | Binary and Komainu's `bun.lock` | **Not patched.** Comes with OpenCode's own lockfile; adopt when OpenCode moves. |
+| parse5 7.3.0: GHSA-wp8c-jm64-5g84 | Komainu's `bun.lock`, through the Solid JSX compiler; also in OpenCode's | **Low exposure.** A denial of service in HTML parsing; in Komainu's workspace the parser compiles its own source. |
+| zod 3.25.76: GHSA-mrhx-c7xc-m3w5 | `fork/sandbox-runtime` (the `srt` sandbox runtime) | **Low exposure.** A memory-exhaustion issue in validation; `srt` validates the settings Komainu writes. OpenCode's lockfile has the patched 4.6.7. |
+
+**Look again** at each OpenCode adoption, or when the sandbox runtime pin changes.
+
+## `node-forge` and newer `tar` advisories (assessed 2026-12-31)
+
+**Status: no dependency change.** This assessment uses the titles and affected ranges from `bun audit`; nothing was
+reproduced.
+
+**node-forge 1.4.4 (`fork/sandbox-runtime`): not reached.** It comes with the sandbox runtime (`srt` 0.0.83), and
+`bun audit` reports 29 advisories against it, including certificate and TLS verification bypasses. `srt` uses it only
+to create a certificate authority and certificates when it terminates TLS. Komainu's `srt` settings never set
+`network.tlsTerminate`, and Komainu does not run `srt`'s separate proxy-only tool. OpenCode's `bun.lock` at v2.7.0
+has no `node-forge`.
+
+The lockfile is not moved to a fixed version for now: the 1.5.0 to 1.7.0 releases were all published between
+2026-12-27 and 2026-12-30, and no code Komainu runs needs them. Look again at the next sandbox runtime pin change,
+and **before** enabling TLS termination or credential masking in the sandbox settings.
+
+**tar 7.5.22 (binary): more advisories since the reviews above.** OpenCode v2.7.0 still locks 7.5.22, and the latest
+7.x release is still 7.5.24.
+
+| Advisories | Assessment |
+|---|---|
+| GHSA-9pfw-68pj-348w, GHSA-hjrx-998g-jwmr, GHSA-2h56-6pjq-xv8m, GHSA-p4w4-63wp-74wq, GHSA-5mp5-f8vr-fwgg, GHSA-qm2x-gh7j-rqqf, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544 | **Reachable, no added capability**, as for the other header-parsing differentials above. |
+| GHSA-fv35-hr65-fh5c | **Remaining availability risk** while a hostile package installs. |
+| GHSA-5vw7-xqq4-x9hg, GHSA-q375-c72j-q2hj | Concern writing archives. Komainu never packs or re-packs them. |
