@@ -63,3 +63,27 @@ at v2.6.4 (pinned) and v2.6.7. This assessment uses the advisory titles and affe
 | zod 3.25.76: GHSA-mrhx-c7xc-m3w5 | `fork/sandbox-runtime` (the `srt` sandbox runtime) | **Low exposure.** A memory-exhaustion issue in validation; `srt` validates the settings Komainu writes. OpenCode's lockfile has the patched 4.6.7. |
 
 **Look again** at each OpenCode adoption, or when the sandbox runtime pin changes.
+
+## `node-forge` and newer `tar` advisories (assessed 2026-12-31)
+
+**Status: no dependency change.** This assessment uses the titles and affected ranges from `bun audit`; nothing was
+reproduced.
+
+**node-forge 1.4.4 (`fork/sandbox-runtime`): not reached.** It comes with the sandbox runtime (`srt` 0.0.83), and
+`bun audit` reports 29 advisories against it, including certificate and TLS verification bypasses. `srt` uses it only
+to create a certificate authority and certificates when it terminates TLS. Komainu's `srt` settings never set
+`network.tlsTerminate`, and Komainu does not run `srt`'s separate proxy-only tool. OpenCode's `bun.lock` at v2.7.0
+has no `node-forge`.
+
+The lockfile is not moved to a fixed version for now: the 1.5.0 to 1.7.0 releases were all published between
+2026-12-27 and 2026-12-30, and no code Komainu runs needs them. Look again at the next sandbox runtime pin change,
+and **before** enabling TLS termination or credential masking in the sandbox settings.
+
+**tar 7.5.22 (binary): more advisories since the reviews above.** OpenCode v2.7.0 still locks 7.5.22, and the latest
+7.x release is still 7.5.24.
+
+| Advisories | Assessment |
+|---|---|
+| GHSA-9pfw-68pj-348w, GHSA-hjrx-998g-jwmr, GHSA-2h56-6pjq-xv8m, GHSA-p4w4-63wp-74wq, GHSA-5mp5-f8vr-fwgg, GHSA-qm2x-gh7j-rqqf, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544 | **Reachable, no added capability**, as for the other header-parsing differentials above. |
+| GHSA-fv35-hr65-fh5c | **Remaining availability risk** while a hostile package installs. |
+| GHSA-5vw7-xqq4-x9hg, GHSA-q375-c72j-q2hj | Concern writing archives. Komainu never packs or re-packs them. |
