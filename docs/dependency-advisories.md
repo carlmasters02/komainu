@@ -87,3 +87,16 @@ and **before** enabling TLS termination or credential masking in the sandbox set
 | GHSA-9pfw-68pj-348w, GHSA-hjrx-998g-jwmr, GHSA-2h56-6pjq-xv8m, GHSA-p4w4-63wp-74wq, GHSA-5mp5-f8vr-fwgg, GHSA-qm2x-gh7j-rqqf, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544 | **Reachable, no added capability**, as for the other header-parsing differentials above. |
 | GHSA-fv35-hr65-fh5c | **Remaining availability risk** while a hostile package installs. |
 | GHSA-5vw7-xqq4-x9hg, GHSA-q375-c72j-q2hj | Concern writing archives. Komainu never packs or re-packs them. |
+
+## `ws` advisories (assessed 2027-01-02)
+
+**Status: the `ws` package's code is not run. No dependency change.** This assessment uses the titles and affected
+ranges from `bun audit`; nothing was reproduced.
+
+GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 are denial-of-service issues in
+`ws` before 8.23.4. Komainu's `bun.lock` has 8.23.0, through the dev dependency `@opencode/plugin`. OpenCode's
+`bun.lock` at v2.6.4 and v2.7.0 has 8.21.0 and 8.22.0. Bun replaces `import "ws"` with its own implementation: with
+Bun 1.4.5, a stand-in `ws` package in `node_modules` was not loaded, either by `bun run` or from a `bun build --compile`
+binary. Komainu's own code does not import `ws`.
+
+**Look again** if OpenCode starts shipping a build that runs on Node.
